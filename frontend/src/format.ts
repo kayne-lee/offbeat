@@ -54,3 +54,54 @@ export function niceTicks(lo: number, hi: number, count = 3): number[] {
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
   return out;
 }
+
+export function fmtBytes(n: number | null | undefined): string {
+  if (!isNum(n)) return "–";
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB"];
+  let v = n / 1024, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v.toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`;
+}
+
+export function fmtDuration(s: number): string {
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+export const fmtDateTime = (unix: number) =>
+  new Date(unix * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Local calendar date as YYYY-MM-DD. */
+export function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function addDays(iso: string, n: number): string {
+  const d = parseDate(iso);
+  d.setDate(d.getDate() + n);
+  return isoDate(d);
+}
+
+/** "HH:MM" as minutes relative to midnight, with afternoon/evening times negative (23:30 is -30), so nights line up. */
+export function nightMinutes(hhmm: string | null | undefined): number | null {
+  if (!hhmm) return null;
+  const [h, m] = hhmm.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  const v = h * 60 + m;
+  return v >= 16 * 60 ? v - 24 * 60 : v;
+}
+
+export function fmtNightMinutes(v: number): string {
+  const m = ((Math.round(v) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Mean and standard deviation (minutes) of a list of night-relative times; null with fewer than 2. */
+export function spread(vals: number[]): { mean: number; sd: number } | null {
+  if (vals.length < 2) return null;
+  const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+  const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (vals.length - 1));
+  return { mean, sd };
+}

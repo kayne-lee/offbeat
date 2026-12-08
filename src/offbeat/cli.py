@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import csv
 import datetime as dt
 import sqlite3
 import sys
@@ -14,6 +13,7 @@ from . import strap
 from .data import database_info
 from .jsonout import document, emit, timestamp
 from .metrics import compute_days
+from .ops import start_live_hr, stop_live_hr, write_daily_csv, write_seconds_csv
 from .store import DEFAULT_DB, Store
 
 
@@ -93,29 +93,17 @@ async def _status(args) -> int:
 
 
 async def _live(args) -> int:
-    from .whoop5 import FrameError, decode_frame
-
-    def on_frame(raw: bytes) -> None:
-        if raw[8] != 40:
-            return
-        try:
-            d = decode_frame(raw)
-        except FrameError:
-            return
-        rr = " ".join(str(x) for x in d.get("rr_ms") or [])
-        print(f"{time.strftime('%H:%M:%S')}  {d.get('heart_rate')} bpm  rr {rr}", flush=True)
+    def on_hr(hr: int, rr: list[int]) -> None:
+        print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {' '.join(map(str, rr))}", flush=True)
 
     try:
         async with strap.connect(args.scan_timeout, args.pairing_timeout) as link:
-            link.listeners.append(on_frame)
-            link.hr_listeners.append(lambda hr, rr: print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {rr}", flush=True))
-            if not await link.subscribe_standard_hr():
-                await link.send(3, b"\x01")  # TOGGLE_REALTIME_HR on
+            await start_live_hr(link, on_hr)
             print(f"streaming from {link.name} for {args.seconds}s (Ctrl-C to stop)")
             try:
                 await asyncio.sleep(args.seconds)
             finally:
-                await link.send(3, b"\x00")
+                await stop_live_hr(link)
     except strap.error_types() as e:
         return _fail(args, *strap.describe_error(e))
     return 0
@@ -169,16 +157,10 @@ def _export(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     days = compute_days(store, args.days)
     with open(out / "daily.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(days[0].row()) if days else ["date"])
-        w.writeheader()
-        for d in days:
-            w.writerow(d.row())
+        write_daily_csv(f, days)
     start = int(time.time()) - args.days * 86400
     with open(out / "seconds.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["unix_s", "heart_rate", "rr_ms", "skin_temp_c", "spo2_percent", "band_state", "steps"])
-        for s in store.samples(start, int(time.time()) + 86400):
-            w.writerow([s.t, s.hr, " ".join(map(str, s.rr)), s.skin_c, s.spo2, s.state, s.steps])
+        write_seconds_csv(f, store, start, int(time.time()) + 86400)
     print(f"wrote {out / 'daily.csv'} and {out / 'seconds.csv'}")
     return 0
 

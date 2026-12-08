@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Minute, type Summary, type SyncState } from "./api";
+import {
+  api, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type StrapSnapshot, type Summary,
+  type SummaryJob, type SyncState,
+} from "./api";
 
 /** Width of an element in CSS pixels, kept current with a ResizeObserver. Charts draw at this width. */
 export function useWidth<T extends HTMLElement>() {
@@ -90,8 +93,10 @@ export function useSync(onFinished: (s: SyncState) => void) {
       if (s.error && !s.running) throw new Error(s.error);
       setSync(s);
     } catch (e) {
-      finished.current({ running: false, message: null, error: (e as Error).message, chunks: 0, records: 0,
-        newest: null, finished_at: null });
+      const s: SyncState = { running: false, message: null, error: (e as Error).message, chunks: 0, records: 0,
+        newest: null, finished_at: Date.now() / 1000 };
+      setSync(s);
+      finished.current(s);
     }
   }, []);
 
@@ -135,6 +140,171 @@ export function useStoredNumber(key: string, fallback: number) {
       localStorage.setItem(key, String(v));
     } catch {
       /* private mode: keep it for this visit only */
+    }
+  }, [key]);
+  return [value, set] as const;
+}
+
+/** Server facts for settings and first-run checks: database, version, last sync, imported days. */
+export function useInfo(reloadKey: number) {
+  const [info, setInfo] = useState<Info | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api.info().then((i) => live && setInfo(i), () => {});
+    return () => {
+      live = false;
+    };
+  }, [reloadKey, n]);
+  const refresh = useCallback(() => setN((x) => x + 1), []);
+  return { info, refresh };
+}
+
+/** The strap's status check (`offbeat status`), polled while it runs. */
+export function useStrap() {
+  const [snap, setSnap] = useState<StrapSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api.strap().then((s) => (setSnap(s), s), () => null), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!snap?.status.running && !snap?.busy) return;
+    const t = setTimeout(load, snap.status.running ? 700 : 2000);
+    return () => clearTimeout(t);
+  }, [snap, load]);
+  const check = useCallback(async () => {
+    setError(null);
+    try {
+      const r = await api.checkStrap();
+      if (r.busy) setError(r.error ?? "The strap is busy.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    load();
+  }, [load]);
+  return { snap, status: snap?.status ?? null, busy: snap?.busy ?? null, check, reload: load, error };
+}
+
+const LIVE_WINDOW_S = 120;
+
+/** Live heart rate streamed from the server with Server-Sent Events. */
+export function useLive() {
+  const [state, setState] = useState<LiveState | null>(null);
+  const [readings, setReadings] = useState<LiveReading[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const source = useRef<EventSource | null>(null);
+
+  const listen = useCallback(() => {
+    source.current?.close();
+    const es = new EventSource("/api/live/events");
+    source.current = es;
+    es.onmessage = (m) => {
+      const ev = JSON.parse(m.data) as LiveEvent;
+      if (ev.type === "hr") {
+        const r = { t: ev.t, hr: ev.hr, rr: ev.rr };
+        setReadings((rs) => [...rs.filter((x) => x.t > r.t - LIVE_WINDOW_S && x.t < r.t), r]);
+      } else {
+        const { type: _t, ...st } = ev;
+        setState(st);
+        if (!st.running) {
+          es.close();
+          if (source.current === es) source.current = null;
+        }
+      }
+    };
+    es.onerror = () => {
+      // The browser reconnects on its own; if the server is gone, say so once it gives up.
+      if (es.readyState === EventSource.CLOSED) setError("Lost the connection to the dashboard server.");
+    };
+  }, []);
+
+  // Pick up a session that is already running (another tab, or a reload).
+  useEffect(() => {
+    api.strap().then((s) => {
+      setState(s.live);
+      if (s.live.running) listen();
+    }, () => {});
+    return () => source.current?.close();
+  }, [listen]);
+
+  const start = useCallback(async () => {
+    setError(null);
+    setReadings([]);
+    try {
+      const r = await api.startLive();
+      if (r.busy) {
+        setError(r.error ?? "The strap is busy.");
+        return;
+      }
+      setState(r);
+      listen();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [listen]);
+
+  const stop = useCallback(async () => {
+    try {
+      setState(await api.stopLive());
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  return { state, readings, error, start, stop };
+}
+
+/** The written summary (`offbeat summarize`), run on the server in the background. */
+export function useSummaryJob() {
+  const [job, setJob] = useState<SummaryJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api.summaryJob().then(setJob, (e: Error) => setError(e.message)), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!job?.running) return;
+    const t = setTimeout(load, 1000);
+    return () => clearTimeout(t);
+  }, [job, load]);
+  const start = useCallback(async (days: number) => {
+    setError(null);
+    try {
+      setJob(await api.startSummary(days));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+  return { job, error, start };
+}
+
+/** Seconds since `since`, ticking once a second while `on`. */
+export function useElapsed(since: number | null | undefined, on: boolean) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return since ? Math.max(0, Math.round(now - since)) : 0;
+}
+
+export function useStoredFlag(key: string) {
+  const [value, setValue] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const set = useCallback((v: boolean) => {
+    setValue(v);
+    try {
+      if (v) localStorage.setItem(key, "1");
+      else localStorage.removeItem(key);
+    } catch {
+      /* private mode */
     }
   }, [key]);
   return [value, set] as const;
