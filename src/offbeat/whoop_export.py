@@ -1,0 +1,134 @@
+"""Import the data export WHOOP emails you (my_whoop_data_*.zip) into the local database.
+
+The export holds WHOOP's own scores, one row per physiological cycle, plus sleeps, workouts and journal answers.
+All times in it are local wall-clock times in the cycle's time zone (the "Cycle timezone" column), so dates are
+taken straight from the text, with no time-zone conversion.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+# file name -> (kind stored in the database, columns that make a row unique)
+FILES = {
+    "physiological_cycles.csv": ("cycles", ("Cycle start time",)),
+    "sleeps.csv": ("sleeps", ("Sleep onset", "Cycle start time")),
+    "workouts.csv": ("workouts", ("Workout start time", "Activity name")),
+    "journal_entries.csv": ("journal", ("Cycle start time", "Question text")),
+}
+REQUIRED = {"physiological_cycles.csv": {"Cycle start time", "Recovery score %", "Heart rate variability (ms)"}}
+
+
+class ExportError(ValueError):
+    pass
+
+
+@dataclass
+class ImportResult:
+    counts: dict[str, int] = field(default_factory=dict)
+    first: str | None = None
+    last: str | None = None
+
+
+def read_export(path: str | Path) -> dict[str, list[dict[str, str]]]:
+    """Rows of each known CSV in a WHOOP export, from the .zip or an unzipped folder."""
+    path = Path(path).expanduser()
+    texts: dict[str, str] = {}
+    if path.is_dir():
+        for name in FILES:
+            hits = sorted(path.rglob(name))
+            if hits:
+                texts[name] = hits[0].read_text(encoding="utf-8-sig")
+    elif zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            for info in z.infolist():
+                name = Path(info.filename).name
+                if name in FILES and not info.is_dir():
+                    texts[name] = z.read(info).decode("utf-8-sig")
+    else:
+        raise ExportError(f"{path} is not a WHOOP export (expected the .zip WHOOP sent, or its unzipped folder)")
+    if "physiological_cycles.csv" not in texts:
+        raise ExportError(f"{path} has no physiological_cycles.csv, so it doesn't look like a WHOOP data export")
+
+    out = {}
+    for name, text in texts.items():
+        rows = list(csv.DictReader(io.StringIO(text)))
+        missing = REQUIRED.get(name, set()) - set(rows[0] if rows else ())
+        if rows and missing:
+            raise ExportError(f"{name} is missing columns {sorted(missing)}; the export format may have changed")
+        out[name] = rows
+    return out
+
+
+def row_key(name: str, row: dict[str, str]) -> str:
+    return "|".join(row.get(c, "") for c in FILES[name][1])
+
+
+def import_export(store, path: str | Path) -> ImportResult:
+    data = read_export(path)
+    result = ImportResult()
+    for name, rows in data.items():
+        kind = FILES[name][0]
+        result.counts[kind] = store.save_whoop_rows(kind, [(row_key(name, r), r) for r in rows])
+    starts = sorted(r["Cycle start time"][:10] for r in data["physiological_cycles.csv"] if r.get("Cycle start time"))
+    if starts:
+        result.first, result.last = starts[0], starts[-1]
+    return result
+
+
+# --- turning cycles into days --------------------------------------------------------------------------------
+
+def _num(v: str | None) -> float | None:
+    try:
+        return float(v) if v not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def _int(v: str | None) -> int | None:
+    n = _num(v)
+    return None if n is None else round(n)
+
+
+def cycle_to_day(row: dict[str, str]):
+    """One WHOOP cycle as a Day. The day is the date you woke up, matching how offbeat dates strap nights."""
+    from .metrics import Day
+
+    wake, onset = row.get("Wake onset") or "", row.get("Sleep onset") or ""
+    date = (wake or row.get("Cycle start time") or "")[:10]
+    if len(date) != 10:
+        return None
+    asleep = _num(row.get("Asleep duration (min)"))
+    need = _num(row.get("Sleep need (min)"))
+    return Day(
+        date=date,
+        sleep_start=onset[11:16] or None,
+        sleep_end=wake[11:16] or None,
+        asleep_h=round(asleep / 60, 2) if asleep is not None else None,
+        hrv_ms=_num(row.get("Heart rate variability (ms)")),
+        resting_hr=_num(row.get("Resting heart rate (bpm)")),
+        skin_temp_c=_num(row.get("Skin temp (celsius)")),
+        spo2_pct=_num(row.get("Blood oxygen %")),
+        sleep_need_h=round(need / 60, 2) if need is not None else None,
+        sleep_perf=_num(row.get("Sleep performance %")),
+        recovery=_num(row.get("Recovery score %")),
+        strain=_num(row.get("Day Strain")),
+        max_hr=_int(row.get("Max HR (bpm)")),
+        source="whoop",
+    )
+
+
+def whoop_days(store) -> dict[str, "Day"]:  # noqa: F821
+    """Imported days by ISO date. If two cycles end on the same date, the one with more sleep wins."""
+    out = {}
+    for row in store.whoop_rows("cycles"):
+        day = cycle_to_day(row)
+        if day is None:
+            continue
+        prev = out.get(day.date)
+        if prev is None or (day.asleep_h or 0) > (prev.asleep_h or 0):
+            out[day.date] = day
+    return out

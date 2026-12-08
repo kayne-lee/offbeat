@@ -10,3 +10,5 @@ build/
 *.db-journal
 export/
 *.csv
+.vercel/
+.env*.local

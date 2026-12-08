@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS biometrics (
     PRIMARY KEY (unix_s, record_index)
 );
 
+-- rows from a WHOOP data export (offbeat import), kept as the CSV gave them
+CREATE TABLE IF NOT EXISTS whoop_export (
+    kind        TEXT NOT NULL,   -- cycles, sleeps, workouts, journal
+    key         TEXT NOT NULL,
+    data        TEXT NOT NULL,   -- JSON object of the CSV row
+    imported_at REAL NOT NULL,
+    PRIMARY KEY (kind, key)
+);
+
 CREATE TABLE IF NOT EXISTS syncs (
     started_at REAL NOT NULL,
     ended_at   REAL NOT NULL,
@@ -105,6 +114,21 @@ class Store:
     def time_range(self) -> tuple[int, int] | None:
         lo, hi = self.db.execute("SELECT MIN(unix_s), MAX(unix_s) FROM biometrics").fetchone()
         return None if lo is None else (lo, hi)
+
+    def save_whoop_rows(self, kind: str, rows: list[tuple[str, dict]]) -> int:
+        """Store export rows; importing the same export again replaces them rather than duplicating."""
+        now = time.time()
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO whoop_export VALUES (?, ?, ?, ?)",
+                                [(kind, key, json.dumps(row), now) for key, row in rows])
+        return len(rows)
+
+    def whoop_rows(self, kind: str) -> list[dict]:
+        return [json.loads(d) for (d,) in self.db.execute("SELECT data FROM whoop_export WHERE kind = ? ORDER BY key", (kind,))]
+
+    def whoop_import_stamp(self) -> tuple[int, float | None]:
+        """Changes whenever an import adds or replaces rows (used to invalidate cached results)."""
+        return self.db.execute("SELECT COUNT(*), MAX(imported_at) FROM whoop_export").fetchone()
 
     def last_sync(self) -> tuple[float, int, int] | None:
         return self.db.execute("SELECT ended_at, chunks, records FROM syncs ORDER BY ended_at DESC LIMIT 1").fetchone()
