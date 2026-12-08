@@ -94,8 +94,11 @@ export type LiveEvent = ({ type: "state" } & LiveState) | ({ type: "hr" } & Live
 
 export type StrapSnapshot = { busy: StrapOp | null; demo: boolean; status: StatusState; live: LiveState };
 
+export const EXPECTED_API_VERSION = 2;
+
 export type Info = {
   version: string;
+  api_version?: number;
   demo: boolean;
   ml_available: boolean;
   max_upload: number;
@@ -128,11 +131,17 @@ export type ImportResult = {
   demo: boolean;
 };
 
+const STALE_404_MSG =
+  "This dashboard server is missing a newer API route (404). Stop `offbeat web` (Ctrl-C) and run `uv run offbeat web` again.";
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init);
   const body = await r.json().catch(() => ({}));
   // 409 means "already syncing" or "demo mode": the body still describes the state.
-  if (!r.ok && r.status !== 409) throw new Error(body.error || `${r.status} ${r.statusText}`);
+  if (!r.ok && r.status !== 409) {
+    if (r.status === 404) throw new Error(body.error || STALE_404_MSG);
+    throw new Error(body.error || `${r.status} ${r.statusText}`);
+  }
   return body as T;
 }
 
@@ -479,7 +488,10 @@ async function uploadExport(file: File): Promise<ImportResult> {
     body: file,
   });
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error || `${r.status} ${r.statusText}`);
+  if (!r.ok) {
+    if (r.status === 404) throw new Error(body.error || STALE_404_MSG);
+    throw new Error(body.error || `${r.status} ${r.statusText}`);
+  }
   return body as ImportResult;
 }
 

@@ -39,7 +39,7 @@ export function App() {
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const { summary, error } = useSummary(days, reloadKey);
-  const { info } = useInfo(reloadKey);
+  const { info, staleServer } = useInfo(reloadKey);
   const normals = useNormals(days, reloadKey);
   const recoveryModel = useRecoveryModel(reloadKey);
   const normalsMap = useMemo(() => {
@@ -147,6 +147,15 @@ export function App() {
       />
       <main id="main">
         <span id="top" />
+        {staleServer && (
+          <div className="wrap stale-banner" role="alert">
+            <span className="normal-banner-tag mono">Restart required</span>
+            <span>
+              This browser loaded a newer Offbeat UI than the running server, so newer buttons will return 404.
+              Press <span className="mono">Ctrl-C</span> in the terminal running <span className="mono">offbeat web</span> and start it again.
+            </span>
+          </div>
+        )}
         {showSetup && (
           <Setup demo={demo} info={info} status={strap.status} statusError={strap.error} busy={busy} onCheck={strap.check}
             sync={sync} onSync={syncNow} onImported={onImported} onClose={closeSetup} />
