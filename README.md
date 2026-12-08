@@ -168,7 +168,8 @@ cd frontend && npm install && npm run dev  # page on :5173 with live reload, cal
 npm run build                              # refresh src/offbeat/web/static/ before committing
 ```
 
-The landing page is deployed to Vercel: `cd site && vercel deploy --prod`.
+The landing page deploys to Vercel automatically when `main` changes (the Vercel project's root directory is
+`site/`). To deploy by hand, run `vercel deploy --prod` from the repo root.
 
 ## License
 
