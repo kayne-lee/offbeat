@@ -166,7 +166,31 @@ stress and travel can set off the same kind of alert
 choices, not those studies' algorithms.
 
 The same numbers are served as JSON by `offbeat web` at `/api/normals?days=14` (value, baseline, difference, z
-score and flags for each day). The dashboard doesn't show them yet.
+score and flags for each day) and surfaced in the dashboard.
+
+## Use it with an AI agent
+
+Open the cloned folder in Claude Code, Codex, Gemini CLI, Cursor, Aider or another coding agent and say "set this up
+and sync my strap". [AGENTS.md](AGENTS.md) tells it how. You still do the physical pairing steps above.
+
+```bash
+uv run offbeat doctor          # what's ready, what isn't, and how to fix it
+uv run offbeat report --json   # also: status, sync, import, doctor (schema: docs/json.md)
+```
+
+To let an agent answer "how did I sleep this week?" or "why was my recovery low?" from your database, connect
+Offbeat's [MCP](https://modelcontextprotocol.io) server. In Claude Code, with the absolute path of your clone:
+
+```bash
+claude mcp add offbeat -- uv run --directory <repo> --extra mcp offbeat mcp
+```
+
+Other MCP clients take the same command; see [AGENTS.md](AGENTS.md#connect-the-mcp-server). Its tools read your
+days, query the database, import an export and sync the strap.
+
+> [!NOTE]
+> Offbeat uploads nothing, but whatever an agent reads (through these tools or the terminal) is sent to that agent's
+> model provider. Connect one only if you're comfortable with that, or use a local model.
 
 ## What you get
 
@@ -286,7 +310,7 @@ reverse-engineering work that library builds on.
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest                  # add --extra mcp to include the MCP server's tests
 ```
 
 | Folder | What's in it |

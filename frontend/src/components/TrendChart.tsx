@@ -72,7 +72,7 @@ export function TrendChart({ rows, spec, avg, onPick }: {
     const r = rows[hover];
     const unit = spec.unit && spec.fmt !== fmtH ? ` ${spec.unit}` : "";
     const need = spec.need && isNum(r[spec.need]) ? ` of ${fmtH(r[spec.need])} needed` : "";
-    tip = `${fmtShortDay(r.date)} · ${isNum(hv) ? spec.fmt(hv) + unit + need : "no data"}`;
+    tip = `${fmtShortDay(r.date)} · ${isNum(hv) ? spec.fmt(hv) + unit + need : "no data"}${isNum(hv) && r.source === "whoop" ? " · WHOOP" : ""}`;
   }
 
   return (
@@ -100,7 +100,7 @@ export function TrendChart({ rows, spec, avg, onPick }: {
               const dim = hover !== null && hover !== i ? " dim" : "";
               return (
                 <g key={rows[i].date}>
-                  <rect className={`bar ${spec.barClass?.(v) ?? ""}${dim}`} x={x(i) - barW / 2} y={y(Math.max(v, lo))}
+                  <rect className={`bar ${spec.barClass?.(v) ?? ""}${rows[i].source === "whoop" ? " from-whoop" : ""}${dim}`} x={x(i) - barW / 2} y={y(Math.max(v, lo))}
                     width={barW} height={Math.max(1.5, y(lo) - y(v))} rx={Math.min(4, barW / 3)} />
                   {isNum(need) && (
                     <line className="need-tick" x1={x(i) - barW / 2 - 2} x2={x(i) + barW / 2 + 2} y1={y(need)} y2={y(need)} />
@@ -109,6 +109,9 @@ export function TrendChart({ rows, spec, avg, onPick }: {
               );
             })}
             {spec.kind === "line" && <path className={`series${spec.accent ? " series-accent" : ""}`} d={line} />}
+            {spec.kind === "line" && vals.map((v, i) => isNum(v) && rows[i].source === "whoop" && n <= 120 ? (
+              <circle key={rows[i].date} className="whoop-dot" cx={x(i)} cy={y(v)} r={2.5} />
+            ) : null)}
             {hover !== null && (
               <g className="cursor">
                 <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} />

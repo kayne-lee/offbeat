@@ -16,6 +16,12 @@ export type Day = {
   coverage_h: number | null;
   /** "strap": estimated by offbeat; "whoop": WHOOP's own score from an imported export. */
   source: "strap" | "whoop" | null;
+  recovery_model?: "personal" | "default" | "whoop" | null;
+  wake_min?: number | null;
+  light_min?: number | null;
+  deep_min?: number | null;
+  rem_min?: number | null;
+  stages_model?: "default" | "personalized" | "whoop" | null;
 };
 
 export type BaselineKey = "hrv_ms" | "resting_hr" | "asleep_h" | "strain" | "recovery";
@@ -31,14 +37,95 @@ export type Summary = {
 
 export type Minute = { t: number; hr: number | null; state: "SLEEP" | "WAKE" };
 
+/** Why a strap operation failed, so the page can show the right steps. */
+export type ErrorKind = "not_paired" | "not_found" | "bluetooth" | "error";
+/** The strap operation currently holding the Bluetooth link, if any. */
+export type StrapOp = "sync" | "status" | "live";
+
 export type SyncState = {
   running: boolean;
+  phase?: "connecting" | "connected" | "downloading" | "done" | "failed" | null;
   message: string | null;
   error: string | null;
+  error_kind?: ErrorKind | null;
   chunks: number;
   records: number;
   newest: number | null;
+  started_at?: number | null;
   finished_at: number | null;
+  complete?: boolean | null;
+  busy?: StrapOp | null;
+  demo?: boolean;
+};
+
+export type StrapInfo = {
+  name: string | null;
+  battery_pct: number | null;
+  firmware: string | null;
+  unsynced_h: number | null;
+  memory_days: number | null;
+};
+
+export type StatusState = {
+  running: boolean;
+  ok: boolean | null;
+  strap: StrapInfo | null;
+  error: string | null;
+  error_kind: ErrorKind | null;
+  checked_at: number | null;
+  simulated: boolean;
+};
+
+export type LiveReading = { t: number; hr: number; rr: number[] };
+
+export type LiveState = {
+  running: boolean;
+  phase: "idle" | "connecting" | "streaming" | "stopped" | "failed";
+  name: string | null;
+  started_at: number | null;
+  error: string | null;
+  error_kind: ErrorKind | null;
+  warning: string | null;
+  simulated: boolean;
+  last: LiveReading | null;
+};
+
+export type LiveEvent = ({ type: "state" } & LiveState) | ({ type: "hr" } & LiveReading);
+
+export type StrapSnapshot = { busy: StrapOp | null; demo: boolean; status: StatusState; live: LiveState };
+
+export type Info = {
+  version: string;
+  demo: boolean;
+  ml_available: boolean;
+  max_upload: number;
+  busy: StrapOp | null;
+  db: string | null;
+  db_bytes: number | null;
+  last_sync: number | null;
+  last_sync_records: number | null;
+  range: [number, number] | null;
+  imported_days: number;
+};
+
+export type SummaryJob = {
+  available: boolean;
+  running: boolean;
+  message: string | null;
+  text: string | null;
+  error: string | null;
+  days: number | null;
+  model: string;
+  started_at: number | null;
+  finished_at: number | null;
+};
+
+export type ImportResult = {
+  counts: Partial<Record<"cycles" | "sleeps" | "workouts" | "journal", number>>;
+  first: string | null;
+  last: string | null;
+  saved: boolean;
+  demo: boolean;
 };
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -316,6 +403,86 @@ export type LifeOverview = {
   };
 };
 
+export type NormalMetric = {
+  value: number | null;
+  baseline: number | null;
+  spread?: number | null;
+  diff: number | null;
+  z: number | null;
+  n: number;
+  unusual?: "high" | "low" | null;
+};
+
+export type NormalDay = {
+  date: string;
+  source: "strap" | "whoop" | null;
+  metrics: Record<string, NormalMetric>;
+  flags: { id: string; signals: string[]; text: string }[];
+};
+
+export type NormalsResponse = {
+  demo: boolean;
+  window_days: number;
+  min_days: number;
+  threshold_z: number;
+  days: NormalDay[];
+};
+
+export type RecoveryModelInfo = {
+  demo: boolean;
+  active: boolean;
+  model: "personal" | "default";
+  reason?: string;
+  trained_at?: number;
+  n_total?: number;
+  n_train?: number;
+  n_val?: number;
+  val_mae_personal?: number;
+  val_mae_default?: number;
+  val_corr_personal?: number | null;
+  val_corr_default?: number | null;
+  rhr_offset?: number;
+  rhr_offset_source?: string;
+};
+
+export type StageEpoch = {
+  t: number;
+  stage: "wake" | "light" | "deep" | "rem";
+  probs: Record<"wake" | "light" | "deep" | "rem", number>;
+};
+
+export type StagesResponse = {
+  date: string;
+  available: boolean;
+  personalized: boolean;
+  model: "default" | "personalized" | null;
+  epoch_seconds: number;
+  sleep_start?: number;
+  sleep_end?: number;
+  totals_min: Record<"wake" | "light" | "deep" | "rem", number> | null;
+  priors?: Record<"wake" | "light" | "deep" | "rem", number>;
+  personal_nights?: number;
+  epochs: StageEpoch[];
+};
+
+const post = (body?: unknown): RequestInit => ({
+  method: "POST",
+  headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+/** Uploads a WHOOP export. Errors carry the server's explanation. */
+async function uploadExport(file: File): Promise<ImportResult> {
+  const r = await fetch("/api/import", {
+    method: "POST",
+    headers: { "Content-Type": file.type || "application/zip", "X-Filename": encodeURIComponent(file.name) },
+    body: file,
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `${r.status} ${r.statusText}`);
+  return body as ImportResult;
+}
+
 export const api = {
   summary: (days: number) => call<Summary>(`/api/summary?days=${days}`),
   day: (date: string) => call<{ date: string; minutes: Minute[] }>(`/api/day?date=${date}`),
@@ -327,28 +494,25 @@ export const api = {
     if (wake) qs.set("wake", wake);
     return call<LifeOverview>(`/api/life?${qs.toString()}`);
   },
+  normals: (days: number) => call<NormalsResponse>(`/api/normals?days=${days}`),
+  stages: (date: string) => call<StagesResponse>(`/api/stages?date=${encodeURIComponent(date)}`),
+  recoveryModel: () => call<RecoveryModelInfo>("/api/recovery-model"),
   saveProfile: (patch: Record<string, unknown>) =>
-    call<UserProfile & { error?: string }>("/api/profile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    }),
+    call<UserProfile & { error?: string }>("/api/profile", post(patch)),
   logJournal: (date: string, behavior: string, value: boolean, notes?: string) =>
-    call<{ error?: string }>("/api/journal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, behavior, value, notes }),
-    }),
+    call<{ error?: string }>("/api/journal", post({ date, behavior, value, notes })),
   labelWorkout: (workout_id: string, label: string) =>
-    call<{ error?: string }>("/api/workouts/label", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ workout_id, label }),
-    }),
+    call<{ error?: string }>("/api/workouts/label", post({ workout_id, label })),
   logCycle: (start_date: string, notes?: string) =>
-    call<{ error?: string }>("/api/cycle", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ start_date, notes }),
-    }),
+    call<{ error?: string }>("/api/cycle", post({ start_date, notes })),
+  info: () => call<Info>("/api/info"),
+  strap: () => call<StrapSnapshot>("/api/strap"),
+  checkStrap: () => call<StatusState & { busy?: StrapOp }>("/api/strap/status", post()),
+  startLive: () => call<LiveState & { busy?: StrapOp }>("/api/live", post()),
+  stopLive: () => call<LiveState>("/api/live/stop", post()),
+  summaryJob: () => call<SummaryJob>("/api/summarize"),
+  startSummary: (days: number) => call<SummaryJob>("/api/summarize", post({ days })),
+  uploadExport,
+  exportUrl: (kind: "daily" | "seconds", start: string, end: string) =>
+    `/api/export?kind=${kind}&start=${start}&end=${end}`,
 };

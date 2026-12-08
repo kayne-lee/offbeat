@@ -77,7 +77,7 @@ export function Nights({ days, selected, filter, setFilter, onPick }: {
                         </td>
                         <td className="num">{fmtNum(r.strain, 1)}</td>
                         <td className="num">{fmtNum(r.steps)}</td>
-                        <td className="src">{r.source === "whoop" ? "WHOOP" : r.source === "strap" ? "Strap" : "–"}</td>
+                        <td className="src">{r.source ? <span className={`src-chip src-${r.source}`}>{r.source === "whoop" ? "WHOOP export" : "Strap"}</span> : "–"}</td>
                       </tr>
                     );
                   })}

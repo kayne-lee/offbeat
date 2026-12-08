@@ -47,8 +47,8 @@ export function Hero({ summary, day }: { summary: Summary; day: Day | undefined 
         <>
           <h1>No data on this Mac yet.</h1>
           <p className="lede">
-            Put the strap in pairing mode (flashing blue), then press <strong>Sync strap</strong>. To bring in your
-            history, run <span className="mono">uv run offbeat import my_whoop_data.zip</span>.
+            Follow the setup steps above: pair the strap while it flashes blue, then sync. To bring in your history,
+            drop the export WHOOP emailed you under <a href="#data">Your data</a>.
           </p>
         </>
       )}
