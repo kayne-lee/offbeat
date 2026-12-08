@@ -1,6 +1,6 @@
 # offbeat
 
-**Website:** [offbeat-teal.vercel.app](https://offbeat-teal.vercel.app/)
+**Website:** [getoffbeat.vercel.app](https://getoffbeat.vercel.app/)
 
 Keep using your **WHOOP 5.0 / MG** strap after the membership ends. offbeat syncs the strap to your Mac over
 Bluetooth, stores everything in a local SQLite database, and works out sleep, HRV, resting heart rate, recovery
