@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import csv
 import datetime as dt
+import json
 import sys
 import time
 from pathlib import Path
@@ -182,6 +183,22 @@ def _web(args) -> int:
     return 0
 
 
+def _calibrate(args) -> int:
+    from .personal_recovery import calibrate, format_report
+
+    store = Store(args.db)
+    try:
+        model = calibrate(store)
+        db_path = str(store.path)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(model.to_dict(), indent=2))
+    else:
+        print(format_report(model, db_path=db_path))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     from .summarize import DEFAULT_MODEL
 
@@ -208,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("calibrate", help="fit and validate a personal recovery model from your WHOOP export")
+    p.add_argument("--json", action="store_true", help="print calibration metrics as JSON")
     args = ap.parse_args(argv)
 
     if args.cmd == "sync":
@@ -219,7 +238,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
+    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
+            "calibrate": _calibrate}[args.cmd](args)
 
 
 if __name__ == "__main__":
