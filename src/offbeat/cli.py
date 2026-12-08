@@ -185,7 +185,7 @@ def _web(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     from .summarize import DEFAULT_MODEL
 
-    ap = argparse.ArgumentParser(prog="offbeat", description="Use your WHOOP 5.0 / MG strap on your Mac, offline.")
+    ap = argparse.ArgumentParser(prog="offbeat", description="Offbeat: use your WHOOP 5.0 / MG strap on your Mac, offline.")
     ap.add_argument("--db", default=str(DEFAULT_DB), help=f"SQLite database (default: {DEFAULT_DB})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sync", help="download stored history from the strap into the local database")
