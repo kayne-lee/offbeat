@@ -80,12 +80,26 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
         : { cls: "", text: "Not checked yet" };
   // Sync and the check disable each other's buttons and show their own progress; only live needs a note.
   const busyMsg = busy === "live" ? busyNote(busy, "status") : null;
+  const lastSync = info?.last_sync ?? null;
+  const freshSync = !demo && !!lastSync && Date.now() / 1000 - lastSync < 6 * 3600 && !(isNum(s?.unsynced_h) && s!.unsynced_h >= 1);
+  const syncBadge = sync?.running
+    ? { cls: "is-busy", text: "Syncing…" }
+    : sync?.error
+      ? { cls: "is-error", text: "Sync failed" }
+      : demo
+        ? { cls: "", text: "Demo mode" }
+        : !lastSync
+          ? { cls: "is-warn", text: "Not synced yet" }
+          : freshSync
+            ? { cls: "is-ok", text: `Synced ${ago(lastSync)}` }
+            : { cls: "is-warn", text: `Last synced ${ago(lastSync)}` };
   return (
     <Window title={s?.name ?? "Strap"} className="tool"
       right={demo ? <span className="source-tag mono" title="Demo mode: no strap is contacted">simulated</span> : undefined}>
       <div className="tool-body">
         <div className="conn-row">
           <span className={`conn ${conn.cls}`} aria-live="polite"><i aria-hidden="true" />{conn.text}</span>
+          <span className={`conn ${syncBadge.cls}`} aria-live="polite"><i aria-hidden="true" />{syncBadge.text}</span>
         </div>
         <dl className="kv-grid">
           <Kv label="Battery" value={isNum(s?.battery_pct) ? `${s!.battery_pct}%` : "–"} />
@@ -102,7 +116,7 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
             {checking ? "Checking…" : "Check strap"}
           </button>
           <button type="button" className="btn btn-dark" onClick={onSync} disabled={demo || !!sync?.running || checking || !!busyMsg}>
-            {sync?.running ? "Syncing…" : "Sync now"}
+            {sync?.running ? "Syncing…" : freshSync ? "Sync again" : "Sync now"}
           </button>
         </div>
         {busyMsg && <p className="muted small">{busyMsg} Stop it to check or sync.</p>}

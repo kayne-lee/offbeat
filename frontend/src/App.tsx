@@ -137,7 +137,14 @@ export function App() {
   return (
     <>
       <a className="skip" href="#main">Skip to content</a>
-      <Header demo={demo} sync={sync} busy={busy} onSync={syncNow} />
+      <Header
+        demo={demo}
+        sync={sync}
+        busy={busy}
+        lastSync={info?.last_sync ?? summary?.last_sync ?? null}
+        unsyncedH={strap.status?.ok ? strap.status.strap?.unsynced_h ?? null : null}
+        onSync={syncNow}
+      />
       <main id="main">
         <span id="top" />
         {showSetup && (
