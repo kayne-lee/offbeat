@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  api, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type StrapSnapshot, type Summary,
-  type SummaryJob, type SyncState,
+  api, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type NormalsResponse,
+  type RecoveryModelInfo, type StagesResponse, type StrapSnapshot, type Summary, type SummaryJob, type SyncState,
 } from "./api";
 
 /** Width of an element in CSS pixels, kept current with a ResizeObserver. Charts draw at this width. */
@@ -61,6 +61,59 @@ export function useDayMinutes(date: string | null, reloadKey: number) {
     };
   }, [date, reloadKey]);
   return state.date === date ? state : { date, minutes: null, error: null };
+}
+
+const stagesCache = new Map<string, StagesResponse>();
+
+export function useStages(date: string | null, reloadKey: number) {
+  const [state, setState] = useState<{ date: string | null; stages: StagesResponse | null }>({
+    date: null, stages: null,
+  });
+  useEffect(() => {
+    if (!date) return;
+    const key = `${reloadKey}:${date}`;
+    const hit = stagesCache.get(key);
+    if (hit) {
+      setState({ date, stages: hit });
+      return;
+    }
+    let live = true;
+    api.stages(date).then(
+      (r) => {
+        stagesCache.set(key, r);
+        if (live) setState({ date, stages: r });
+      },
+      () => live && setState({ date, stages: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [date, reloadKey]);
+  return state.date === date ? state : { date, stages: null };
+}
+
+export function useNormals(days: number, reloadKey: number) {
+  const [normals, setNormals] = useState<NormalsResponse | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.normals(days).then((r) => live && setNormals(r), () => live && setNormals(null));
+    return () => {
+      live = false;
+    };
+  }, [days, reloadKey]);
+  return normals;
+}
+
+export function useRecoveryModel(reloadKey: number) {
+  const [model, setModel] = useState<RecoveryModelInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.recoveryModel().then((r) => live && setModel(r), () => live && setModel(null));
+    return () => {
+      live = false;
+    };
+  }, [reloadKey]);
+  return model;
 }
 
 /** Starts a strap sync on the server and polls it until it finishes. */

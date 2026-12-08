@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import type { StrapOp, SyncState } from "./api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { NormalDay, StrapOp, SyncState } from "./api";
 import { About, Footer, Toast } from "./components/About";
 import { DataTools } from "./components/DataTools";
 import { Header } from "./components/Header";
@@ -11,7 +11,9 @@ import { Strap } from "./components/Strap";
 import { Today } from "./components/Today";
 import { RANGES, Trends } from "./components/Trends";
 import { hasData, isNum } from "./format";
-import { useInfo, useLive, useStoredFlag, useStoredNumber, useStrap, useSummary, useSync } from "./hooks";
+import {
+  useInfo, useLive, useNormals, useRecoveryModel, useStoredFlag, useStoredNumber, useStrap, useSummary, useSync,
+} from "./hooks";
 
 type ToastMsg = { title: string; body: string; autoHide?: number; link?: { href: string; text: string } };
 
@@ -38,6 +40,13 @@ export function App() {
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const { summary, error } = useSummary(days, reloadKey);
   const { info } = useInfo(reloadKey);
+  const normals = useNormals(days, reloadKey);
+  const recoveryModel = useRecoveryModel(reloadKey);
+  const normalsMap = useMemo(() => {
+    const m = new Map<string, NormalDay>();
+    for (const d of normals?.days ?? []) m.set(d.date, d);
+    return m;
+  }, [normals]);
   const strap = useStrap();
   const live = useLive();
   const [selected, setSelected] = useState<string | null>(null);
@@ -144,7 +153,8 @@ export function App() {
           ) : summary ? (
             <>
               <Hero summary={summary} day={day} />
-              <Today summary={summary} day={day} onStep={step} reloadKey={reloadKey} />
+              <Today summary={summary} day={day} normal={day ? normalsMap.get(day.date) : undefined}
+                recoveryModel={recoveryModel} onStep={step} reloadKey={reloadKey} />
             </>
           ) : (
             <div className="hero-copy"><h1>&nbsp;</h1></div>
@@ -160,7 +170,7 @@ export function App() {
               onChanged={() => setReloadKey((k) => k + 1)}
               onToast={(title, body) => setToast({ title, body, autoHide: 5000 })}
             />
-            <Nights days={rows} selected={selected} filter={filter} setFilter={setFilter} onPick={pickAndShow} />
+            <Nights days={rows} normals={normalsMap} selected={selected} filter={filter} setFilter={setFilter} onPick={pickAndShow} />
           </>
         )}
         <Strap demo={demo} info={info} status={strap.status} statusError={strap.error} busy={busy} onCheck={strap.check}
