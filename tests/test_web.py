@@ -90,9 +90,10 @@ def test_sync_refuses_other_sites_and_demo(server):
 
 def test_bad_date_is_a_400(server):
     base = server(demo=False)
-    with pytest.raises(urllib.error.HTTPError) as e:
-        get(base + "/api/day?date=yesterday")
-    assert e.value.code == 400
+    for path in ("/api/day?date=yesterday", "/api/stages?date=yesterday", "/api/stages"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            get(base + path)
+        assert e.value.code == 400
 
 
 def test_normals(server):
@@ -111,3 +112,45 @@ def test_normals(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         get(base + "/api/normals?days=lots")
     assert e.value.code == 400
+
+
+def test_stages_endpoint_empty_demo_and_strap(tmp_path, server):
+    # Empty DB
+    base = server(demo=False)
+    empty = json.loads(get(base + f"/api/stages?date={dt.date.today()}")[2])
+    assert empty["available"] is False and empty["epochs"] == [] and empty["totals_min"] is None
+
+    # Demo mode
+    demo_base = server(demo=True)
+    demo_data = json.loads(get(demo_base + f"/api/stages?date={dt.date.today()}")[2])
+    assert demo_data["available"] is True and demo_data["epoch_seconds"] == 30
+    assert len(demo_data["epochs"]) > 100
+    assert set(demo_data["totals_min"]) == {"wake", "light", "deep", "rem"}
+
+    # Real DB with a synthetic strap night
+    from test_sleep_stages import _insert_samples, synthetic_night
+
+    tz = dt.datetime.now().astimezone().tzinfo
+    day = dt.date(2026, 12, 2)
+    night_start = dt.datetime.combine(day - dt.timedelta(days=1), dt.time(23, 0), tz)
+    db = tmp_path / "stages.db"
+    store = Store(db)
+    _insert_samples(store, synthetic_night(night_start, hours=8.0))
+    store.close()
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(App(str(db), False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_port}/api/stages?date={day.isoformat()}"
+        status, ctype, body = get(url)
+        assert status == 200 and "application/json" in ctype
+        payload = json.loads(body)
+        assert payload["date"] == day.isoformat()
+        assert payload["available"] is True
+        assert payload["personalized"] is False
+        assert payload["model"] == "default"
+        assert len(payload["epochs"]) == 960
+        assert sum(payload["totals_min"].values()) == pytest.approx(480.0)
+    finally:
+        httpd.shutdown()
+        httpd.server_close()

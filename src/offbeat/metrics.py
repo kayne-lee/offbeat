@@ -145,6 +145,11 @@ class Day:
     coverage_h: float | None = None
     source: str | None = None  # "strap" (computed here) or "whoop" (from an imported WHOOP export)
     recovery_model: str | None = None  # "personal", "default", or "whoop" when recovery is set
+    wake_min: float | None = None
+    light_min: float | None = None
+    deep_min: float | None = None
+    rem_min: float | None = None
+    stages_model: str | None = None  # "default", "personalized", or "whoop"
 
     def row(self) -> dict:
         return asdict(self)
@@ -172,11 +177,13 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
 
     `lead` (at most 30) also returns that many days before the first one, for baselines, without changing any score."""
     from .personal_recovery import load_recovery_model
+    from .sleep_stages import personal_priors_from_store, stage_night
     from .whoop_export import whoop_days
 
     imported = whoop_days(store) if imported is None else imported
     model = load_recovery_model(store)
     use_personal = model is not None and model.active
+    personal_priors = personal_priors_from_store(store)
     tz = tz or dt.datetime.now().astimezone().tzinfo
     today = today or dt.datetime.now(tz).date()
     first = today - dt.timedelta(days=days - 1)
@@ -243,6 +250,14 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                                                            day.resting_hr + STRAP_RHR_OFFSET), 0)
                     day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
+            if d >= first:
+                stages = stage_night(sleep, personal_priors=personal_priors)
+                if stages is not None:
+                    day.wake_min = stages.totals_min["wake"]
+                    day.light_min = stages.totals_min["light"]
+                    day.deep_min = stages.totals_min["deep"]
+                    day.rem_min = stages.totals_min["rem"]
+                    day.stages_model = stages.model
         if day.asleep_h is not None or day.coverage_h is not None:
             day.source = "strap"
         if day.asleep_h is None and d.isoformat() in imported:

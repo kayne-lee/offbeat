@@ -180,6 +180,7 @@ score and flags for each day). The dashboard doesn't show them yet.
 | Recovery | HRV against your own baseline, sleep performance and resting HR (wearable5.0's model). Needs about a week of nights, or an imported export |
 | Strain | Exponentially weighted minutes above 94 bpm (wearable5.0's model). Reads low on weight-training days |
 | Steps, max HR | From the per-second records |
+| Sleep stages (wake, light, deep, REM) | 30-second hypnogram from R-R heart rate, dynamic acceleration and time since sleep onset; personalised to your WHOOP sleep history when available |
 
 WHOOP computes its official scores on its servers, so nobody outside WHOOP has the exact formulas. The
 [wearable5.0](https://github.com/LeonardSEO/wearable5.0) project fitted these against WHOOP's own numbers for one
@@ -187,6 +188,69 @@ wearer; expect them to be close, not identical.
 
 Every raw frame from the strap is also kept (`frames` table), including optical (PPG), accelerometer and
 gyroscope records, so you can recompute anything later.
+
+### Sleep stages
+
+For strap nights that include both beat-to-beat R-R intervals and dynamic acceleration (`dyn_accel_g`), Offbeat
+estimates 30-second sleep stages (`wake`, `light`, `deep`, `rem`), populates nightly totals (`wake_min`,
+`light_min`, `deep_min`, `rem_min`) on each day, and exposes the per-epoch hypnogram at
+`GET /api/stages?date=YYYY-MM-DD`. Nights without R-R or motion data gracefully omit stage estimates.
+
+- **Method & citation.** Features and architecture follow
+  [Walch et al. (2019)](https://doi.org/10.1093/sleep/zsz180), *Sleep stage prediction with raw acceleration and
+  photoplethysmography heart rate data derived from a consumer wearable device*, *SLEEP*, 42(12), zsz180.
+  Per-epoch features combine within-night normalised heart rate and Difference-of-Gaussians heart-rate variability
+  (derived from artifact-filtered R-R intervals), stillness-floor-subtracted Gaussian-smoothed dynamic acceleration,
+  and time-since-onset homeostatic/circadian proxies. A compact 3-member MLP ensemble `(32, 16)` followed by a
+  4-state forward-backward HMM runs in pure Python (~0.1 s per night) from the shipped 45 KB
+  [`src/offbeat/models/sleep_stages.json`](src/offbeat/models/sleep_stages.json) with no extra runtime
+  dependencies.
+- **Training data & licence.** Trained offline by [`tools/train_sleep_stages.py`](tools/train_sleep_stages.py)
+  (`uv sync --extra train && uv run python tools/train_sleep_stages.py`), which downloads the open-access PhysioNet
+  dataset on demand (never committed to the repo). Contains information from
+  [Motion and heart rate from a wrist-worn wearable and labeled sleep from polysomnography](https://physionet.org/content/sleep-accel/1.0.0/)
+  (Walch, 2019, v1.0.0, DOI `10.13026/hmhs-py35`), which is made available under the
+  [ODC Attribution License (ODC-By v1.0)](https://opendatacommons.org/licenses/by/1-0/). See
+  [`src/offbeat/models/SLEEP_STAGES_LICENSE.md`](src/offbeat/models/SLEEP_STAGES_LICENSE.md) for full licence notes.
+- **Evaluation (31-subject Leave-One-Subject-Out cross-validation, 26,766 PSG epochs).** Every model, scaler and
+  HMM transition matrix is fitted strictly on the 30 training subjects and scored on the held-out subject:
+
+  | Model | Accuracy | Cohen's κ | Macro-F1 |
+  |---|---:|---:|---:|
+  | Majority-class baseline (always `light`) | 55.2% | 0.000 | 0.178 |
+  | Raw 3×MLP `(32, 16)` | 67.9% | 0.450 | 0.608 |
+  | **3×MLP `(32, 16)` + HMM (shipped default)** | **68.7%** *(median 69.9%)* | **0.477** *(median 0.477)* | **0.617** |
+
+  Per-stage performance of the shipped default model (31-subject LOSO CV):
+
+  | Stage | One-vs-rest acc | Precision | Recall | F1 | True % | Predicted % | Epochs |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Wake | 93.0% | 71.6% | 37.4% | 0.491 | 9.1% | 4.7% | 2,427 |
+  | Light (N1+N2) | 71.3% | 72.1% | 78.2% | 0.750 | 55.2% | 59.8% | 14,771 |
+  | Deep (N3+N4) | 88.2% | 57.2% | 57.4% | 0.573 | 13.8% | 13.8% | 3,685 |
+  | REM | 84.9% | 65.9% | 64.8% | 0.654 | 22.0% | 21.6% | 5,883 |
+
+  Confusion matrix (rows = PSG truth, columns = predicted):
+
+  | True \ Pred | Wake | Light | Deep | REM |
+  |---|---:|---:|---:|---:|
+  | **Wake** | 907 | 1,136 | 91 | 293 |
+  | **Light** | 302 | 11,549 | 1,371 | 1,549 |
+  | **Deep** | 7 | 1,433 | 2,115 | 130 |
+  | **REM** | 50 | 1,900 | 120 | 3,813 |
+
+- **Personalisation.** When you have at least 7 imported non-nap nights from `offbeat import`, Offbeat computes your
+  empirical stage proportions (shrunk toward the population prior with a 10-night pseudo-count) and adjusts the
+  per-epoch posteriors via Bayes class-prior adjustment (Saerens et al., 2002). Because WHOOP exports contain only
+  nightly stage totals and no per-epoch polysomnography labels, individual nights cannot be epoch-validated this
+  way — only long-run nightly stage proportions are aligned to your own history. With fewer than 7 nights, Offbeat
+  falls back to the population defaults.
+- **Limits.** The model was trained on 31 Apple Watch + in-lab PSG recordings and transferred to WHOOP 5.0 1 Hz
+  biometrics (we subtract each night's 10th-percentile acceleration floor and resample R-R HR to a matching 5-second
+  grid, but cross-device and cohort differences remain). Wrist PPG and motion cannot measure brain waves (EEG) or
+  eye movements (EOG): Cohen's κ ≈ 0.48 is typical of open wrist-only methods and well below clinical PSG
+  inter-rater agreement (~0.80). Lying still while awake is often scored as light sleep (wake recall 37.4%). Not a
+  medical device.
 
 ## Hugging Face
 
@@ -247,5 +311,7 @@ The landing page deploys to Vercel automatically when `main` changes (the Vercel
 ## License
 
 MIT, see [LICENSE](LICENSE). The vendored decoder keeps its own MIT license
-([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)). The bundled DM Sans and Google Sans Code fonts are
-under the SIL Open Font License ([frontend/public/fonts/](frontend/public/fonts)).
+([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)). The shipped sleep-stage model weights are derived from
+the PhysioNet `sleep-accel` dataset under ODC-By v1.0
+([src/offbeat/models/SLEEP_STAGES_LICENSE.md](src/offbeat/models/SLEEP_STAGES_LICENSE.md)). The bundled DM Sans and
+Google Sans Code fonts are under the SIL Open Font License ([frontend/public/fonts/](frontend/public/fonts)).

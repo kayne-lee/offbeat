@@ -8,6 +8,7 @@ import math
 import random
 
 from ..metrics import Day
+from ..sleep_stages import EPOCH_SECONDS, STAGES
 
 
 def days(n: int, today: dt.date | None = None) -> list[Day]:
@@ -64,3 +65,47 @@ def minutes(date: str) -> list[dict]:
         hr += (target - hr) * 0.25 + r.gauss(0, 1.6)
         out.append({"t": int(t.timestamp()), "hr": round(hr), "state": "SLEEP" if asleep else "WAKE"})
     return out
+
+
+def stages(date: str) -> dict:
+    """Synthetic 30-second hypnogram matching the demo night's sleep window."""
+    d = dt.date.fromisoformat(date)
+    day = days(1, d)[0]
+    sh, sm = map(int, day.sleep_start.split(":"))
+    eh, em = map(int, day.sleep_end.split(":"))
+    sleep_a = dt.datetime.combine(d - dt.timedelta(days=1) if sh >= 12 else d, dt.time(sh, sm))
+    sleep_b = dt.datetime.combine(d, dt.time(eh, em))
+    t0 = int(sleep_a.timestamp())
+    t1 = int(sleep_b.timestamp())
+    n_epochs = max(1, (t1 - t0) // EPOCH_SECONDS)
+    r = random.Random(d.toordinal() * 13)
+    epochs = []
+    counts = {s: 0 for s in STAGES}
+    for i in range(n_epochs):
+        frac = i / max(1, n_epochs - 1)
+        cycle = (i * EPOCH_SECONDS % 5400) / 5400.0  # ~90-minute ultradian cycle
+        if i < 6 or i >= n_epochs - 4 or (0.45 < frac < 0.47 and r.random() < 0.6):
+            st = "wake"
+        elif frac < 0.42 and 0.18 <= cycle <= 0.52:
+            st = "deep"
+        elif frac > 0.22 and cycle >= 0.72:
+            st = "rem"
+        else:
+            st = "light"
+        counts[st] += 1
+        probs = {s: 0.76 if s == st else 0.08 for s in STAGES}
+        epochs.append({"t": t0 + i * EPOCH_SECONDS, "stage": st, "probs": probs})
+    totals = {s: round(counts[s] * (EPOCH_SECONDS / 60.0), 1) for s in STAGES}
+    return {
+        "date": date,
+        "available": True,
+        "personalized": False,
+        "model": "default",
+        "epoch_seconds": EPOCH_SECONDS,
+        "sleep_start": t0,
+        "sleep_end": t1,
+        "totals_min": totals,
+        "priors": {"wake": 0.09, "light": 0.55, "deep": 0.14, "rem": 0.22},
+        "personal_nights": 0,
+        "epochs": epochs,
+    }
