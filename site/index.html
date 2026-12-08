@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Offbeat</title>
-<meta name="description" content="Keep using your WHOOP 5.0 or MG strap without a membership. Offbeat syncs it to your Mac over Bluetooth and works out sleep, HRV, recovery and strain locally. Open source.">
+<meta name="description" content="Keep using your WHOOP 5.0 or MG strap without a membership. Offbeat syncs over Bluetooth to your Mac and computes sleep stages, HRV, personal recovery, VO2 max, Offbeat Age, stress, and more locally. Open source.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="Offbeat">
-<meta property="og:description" content="Your WHOOP strap, your Mac, no subscription. Open source.">
+<meta property="og:description" content="Your WHOOP strap, your Mac, no subscription. Sleep stages, personal recovery, Offbeat Life metrics, full web app and MCP agent support. Open source.">
 <meta property="og:image" content="assets/dashboard-light.webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23000'/%3E%3Cpath d='M4 13h3.5l2-5 3 9 2-6 1.5 2H20' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
@@ -59,8 +59,8 @@ img { display: block; max-width: 100%; height: auto; }
 .mark { width: 24px; height: 24px; flex: none; }
 .mark rect { fill: var(--fg); }
 .mark path { fill: none; stroke: var(--bg); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-nav { display: none; gap: 44px; }
-nav a { text-decoration: none; font-size: 18px; letter-spacing: -.2px; color: var(--body); transition: color .2s; }
+nav { display: none; gap: 36px; }
+nav a { text-decoration: none; font-size: 17px; letter-spacing: -.2px; color: var(--body); transition: color .2s; }
 nav a:hover { color: var(--fg); }
 @media (min-width: 960px) { nav { display: flex; } }
 
@@ -78,14 +78,14 @@ nav a:hover { color: var(--fg); }
 /* hero */
 .hero { padding-top: 80px; }
 @media (min-width: 1024px) { .hero { padding-top: 130px; } }
-.hero-copy { max-width: 860px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
+.hero-copy { max-width: 880px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
 .eyebrow { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
 .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(52,199,89,.2); }
 h1 { margin: 0; font-weight: 400; font-size: 40px; line-height: 1.06; letter-spacing: -1.6px; text-wrap: balance; }
 @media (min-width: 640px) { h1 { font-size: 64px; letter-spacing: -2.8px; } }
 h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spacing: -1.2px; text-wrap: balance; }
 @media (min-width: 640px) { h2 { font-size: 46px; letter-spacing: -1.7px; } }
-.lede { margin: 0; color: var(--body); font-size: 20px; letter-spacing: -.2px; text-wrap: pretty; max-width: 720px; }
+.lede { margin: 0; color: var(--body); font-size: 20px; letter-spacing: -.2px; text-wrap: pretty; max-width: 740px; }
 @media (min-width: 640px) { .lede { font-size: 23px; letter-spacing: -.23px; } }
 .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
 .install { margin-top: 6px; display: inline-flex; align-items: center; gap: 12px; max-width: 100%; padding: 12px 14px 12px 18px; border-radius: 12px;
@@ -98,6 +98,7 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .shot { margin-top: 64px; border-radius: 20px; overflow: hidden; outline: 1px solid var(--hairline); }
 .shot img { width: 100%; }
 .caption { margin: 14px 4px 0; font-size: 13px; color: var(--muted); }
+.caption code { font-family: var(--font-mono); }
 
 /* stats strip */
 .figures { margin-top: 120px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); border-top: 1px solid var(--border); }
@@ -113,7 +114,7 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 /* sections */
 .section { padding-top: 140px; }
 @media (min-width: 1024px) { .section { padding-top: 180px; } }
-.section-head { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.section-head { display: flex; flex-direction: column; gap: 16px; max-width: 780px; }
 
 .features { margin-top: 56px; display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; }
 @media (min-width: 720px) { .features { grid-template-columns: repeat(2, minmax(0,1fr)); } }
@@ -121,27 +122,32 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .card { border-radius: 20px; background: var(--surface); box-shadow: var(--card-shadow); outline: 1px solid var(--hairline); padding: 28px; }
 .card .icon { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
 .card .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.card h3 { margin: 22px 0 8px; font-weight: 400; font-size: 23px; letter-spacing: -.5px; }
-.card p { margin: 0; color: var(--body); font-size: 16.5px; }
-.card code { font-family: var(--font-mono); font-size: .88em; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); }
+.card h3 { margin: 22px 0 8px; font-weight: 400; font-size: 22px; letter-spacing: -.45px; }
+.card p { margin: 0; color: var(--body); font-size: 16px; }
+.card code { font-family: var(--font-mono); font-size: .86em; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); }
 
-.trends-shot { margin-top: 56px; }
+.trends-shot { margin-top: 56px; border-radius: 20px; overflow: hidden; outline: 1px solid var(--hairline); }
+.trends-shot img { width: 100%; }
 
-/* how it works */
+/* how it works & agents */
 .how { margin-top: 56px; display: grid; grid-template-columns: minmax(0,1fr); gap: 48px; align-items: start; }
 @media (min-width: 1000px) { .how { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; } }
 .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
-.steps li { counter-increment: step; position: relative; padding: 22px 0 22px 52px; border-top: 1px solid var(--border); }
+.steps li { counter-increment: step; position: relative; padding: 20px 0 20px 52px; border-top: 1px solid var(--border); }
 .steps li:last-child { border-bottom: 1px solid var(--border); }
-.steps li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 25px; font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
-.steps h3 { margin: 0 0 6px; font-weight: 400; font-size: 21px; letter-spacing: -.3px; }
-.steps p { margin: 0; color: var(--body); font-size: 16px; }
+.steps li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 23px; font-family: var(--font-mono); font-size: 13px; color: var(--muted); }
+.steps h3 { margin: 0 0 6px; font-weight: 400; font-size: 20px; letter-spacing: -.3px; }
+.steps p { margin: 0; color: var(--body); font-size: 15.5px; }
+.steps code { font-family: var(--font-mono); font-size: .88em; }
+
+.note-box { margin-top: 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); font-size: 14.5px; color: var(--body); }
+.note-box strong { color: var(--fg); font-weight: 500; }
 
 .backdrop { position: relative; border-radius: 20px; padding: 16px; overflow: hidden; background: linear-gradient(160deg, #e7e3f1 0%, #eef0f4 50%, #dfe9ef 100%); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .backdrop { background: linear-gradient(160deg, #1e1b29 0%, #14161a 55%, #16212a 100%); } }
 .backdrop::before { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(127,127,127,.18) 1px, transparent 1.2px);
   background-size: 14px 14px; -webkit-mask-image: linear-gradient(180deg, #000, transparent 85%); mask-image: linear-gradient(180deg, #000, transparent 85%); }
-@media (min-width: 768px) { .backdrop { padding: 44px; } }
+@media (min-width: 768px) { .backdrop { padding: 40px; } }
 .window { position: relative; border-radius: 14px; background: var(--term-bg); box-shadow: var(--window-shadow); outline: 1px solid var(--hairline); overflow: hidden; }
 .titlebar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 16px; background: var(--titlebar); border-bottom: 1px solid var(--border); }
 .lights { display: inline-flex; gap: 8px; }
@@ -159,7 +165,7 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .faq details { border-bottom: 1px solid var(--border); }
 .faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 26px 0; font-size: 21px; letter-spacing: -.3px; }
 .faq summary::-webkit-details-marker { display: none; }
-.faq p { margin: -6px 0 28px; color: var(--body); font-size: 18px; max-width: 720px; }
+.faq p { margin: -6px 0 28px; color: var(--body); font-size: 18px; max-width: 740px; }
 .faq code { font-family: var(--font-mono); font-size: .85em; }
 .pm { position: relative; width: 16px; height: 16px; flex: none; }
 .pm::before, .pm::after { content: ""; position: absolute; left: 0; top: 7.25px; width: 16px; height: 1.5px; background: var(--fg); border-radius: 1px; transition: transform .3s var(--ease); }
@@ -193,7 +199,9 @@ details[open] .pm::after { transform: rotate(0deg); }
     </a>
     <nav aria-label="Sections">
       <a href="#features">Features</a>
+      <a href="#life">Offbeat Life</a>
       <a href="#how">How it works</a>
+      <a href="#agents">AI agents</a>
       <a href="#faq">FAQ</a>
     </nav>
     <a class="pill pill-dark header-cta" href="https://github.com/kayne-lee/offbeat">View on GitHub</a>
@@ -205,32 +213,34 @@ details[open] .pm::after { transform: rotate(0deg); }
     <div class="hero-copy">
       <span class="eyebrow mono"><i aria-hidden="true"></i>Open source · MIT · macOS</span>
       <h1>Keep your WHOOP strap. Drop the subscription.</h1>
-      <p class="lede">Offbeat syncs a WHOOP 5.0 or MG strap to your Mac over Bluetooth and works out sleep, HRV, resting
-        heart rate, recovery and strain on your own machine. No account, no cloud, no monthly fee.</p>
+      <p class="lede">Offbeat syncs a WHOOP 5.0 or MG strap to your Mac over Bluetooth and computes sleep stages, HRV,
+        personal recovery, VO2 max, Offbeat Age, intraday stress, workouts and more locally. Full browser app, CLI, and MCP
+        server. No account, no cloud, no monthly fee.</p>
       <div class="ctas">
         <a class="pill pill-dark" href="https://github.com/kayne-lee/offbeat/fork">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3" r="1.6"/><circle cx="12" cy="3" r="1.6"/><circle cx="8" cy="13" r="1.6"/><path d="M4 4.6v1.2c0 1.1.9 2 2 2h4c1.1 0 2-.9 2-2V4.6M8 7.8v3.6"/></svg>
           Fork on GitHub
         </a>
-        <a class="pill pill-light" href="#how">How it works</a>
+        <a class="pill pill-light" href="#how">Get started</a>
+        <a class="pill pill-light" href="#agents">Use with an AI agent</a>
       </div>
       <div class="install">
-        <code><span class="prompt">$ </span>git clone https://github.com/kayne-lee/offbeat &amp;&amp; cd offbeat &amp;&amp; uv sync</code>
-        <button class="copy" type="button" data-copy="git clone https://github.com/kayne-lee/offbeat && cd offbeat && uv sync">Copy</button>
+        <code><span class="prompt">$ </span>git clone https://github.com/kayne-lee/offbeat &amp;&amp; cd offbeat &amp;&amp; uv sync &amp;&amp; uv run offbeat web --demo</code>
+        <button class="copy" type="button" data-copy="git clone https://github.com/kayne-lee/offbeat && cd offbeat && uv sync && uv run offbeat web --demo">Copy</button>
       </div>
     </div>
 
     <figure class="shot reveal" style="margin-left:0;margin-right:0;margin-bottom:0">
       <picture>
         <source srcset="assets/dashboard-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="assets/dashboard-light.webp" width="2400" height="1536" alt="The Offbeat dashboard: recovery 50%, strain 9.8, 6 hours 28 minutes of sleep, HRV 58 ms, and a day of heart rate with sleep shaded.">
+        <img src="assets/dashboard-light.webp" alt="The Offbeat dashboard showing recovery, strain, sleep, HRV, minute-by-minute heart rate, and a 30-second sleep stages hypnogram (demo data).">
       </picture>
     </figure>
-    <p class="caption mono">The dashboard, running locally with <code>offbeat web --demo</code>. Numbers are made up.</p>
+    <p class="caption mono">The local dashboard running with <code>offbeat web --demo</code>: heart rate plus 30-second sleep stages. Numbers are made up.</p>
 
     <div class="figures">
       <div class="figure reveal"><div class="n">0</div><p>accounts, servers or subscriptions</p></div>
-      <div class="figure reveal"><div class="n">1</div><p>command to pull everything off the strap</p></div>
+      <div class="figure reveal"><div class="n">14<small>+</small></div><p>WHOOP Life-equivalent metrics computed locally in pure Python</p></div>
       <div class="figure reveal"><div class="n">~3<small>weeks</small></div><p>of data the strap holds, so syncing weekly loses nothing</p></div>
       <div class="figure reveal"><div class="n">100<small>%</small></div><p>of your data stays on your Mac, in plain SQLite</p></div>
     </div>
@@ -238,78 +248,141 @@ details[open] .pm::after { transform: rotate(0deg); }
 
   <section id="features" class="wrap section">
     <div class="section-head">
-      <h2>Everything the strap records, on your machine.</h2>
-      <p class="lede">The strap keeps recording after your membership ends. Offbeat is the missing other half.</p>
+      <h2>Everything the strap records, tuned to your body.</h2>
+      <p class="lede">The strap keeps recording after your membership ends. Offbeat turns it into a complete local health dashboard with open-source personal models.</p>
     </div>
     <div class="features">
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></div>
         <h3>Syncs over Bluetooth</h3>
-        <p>Downloads the strap's stored history and saves each chunk before acknowledging it, so an interrupted sync loses nothing.</p>
+        <p>Downloads the strap's stored history chunk by chunk, saving to SQLite before acknowledging, so an interrupted sync loses nothing.</p>
       </article>
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></div>
-        <h3>Scores worked out locally</h3>
-        <p>Sleep, HRV, resting heart rate, recovery, strain, skin temperature and SpO₂, computed from the strap's per-second records.</p>
+        <h3>Personal recovery &amp; baselines</h3>
+        <p><code>offbeat calibrate</code> refits recovery to your WHOOP export (active only if it beats the default on held-back days), and 28-day baselines flag unusual shifts and body strain.</p>
+      </article>
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></div>
+        <h3>Open-source sleep stages</h3>
+        <p>30-second wake, light, deep and REM hypnograms inspired by Walch et al. (2019), trained on open PhysioNet data (ODC-By v1.0) and personalised to your sleep history.</p>
       </article>
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 8h18M8 21h8"/></svg></div>
-        <h3>A dashboard in your browser</h3>
-        <p><code>offbeat web</code> shows today, trends against your own average, and every night. It has a sync button too.</p>
+        <h3>Everything in the browser</h3>
+        <p><code>offbeat web</code> covers day-to-day use: guided pairing, strap status, syncing, live heart rate streaming, drag-and-drop import, CSV export, and local AI summaries.</p>
+      </article>
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M18 20V4M6 20v-4"/></svg></div>
+        <h3>Offbeat Life metrics</h3>
+        <p>VO2 max, Offbeat Age &amp; Pace of Aging, HR zones, calories, intraday stress monitor, sleep coach &amp; debt, workouts, habit journal impact, health monitor, and opt-in cycle insights.</p>
+      </article>
+      <article class="card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/></svg></div>
+        <h3>Built for AI agents &amp; MCP</h3>
+        <p>Ships with <code>AGENTS.md</code>, <code>offbeat doctor</code>, <code>--json</code> output, and an MCP server (<code>offbeat mcp</code>) for Claude Code, Codex, Gemini CLI and Cursor.</p>
       </article>
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
         <h3>Bring your WHOOP history</h3>
-        <p><code>offbeat import</code> loads the export WHOOP emails you, so a year of past nights sits next to the new ones.</p>
+        <p>Drop <code>my_whoop_data_*.zip</code> in the dashboard (or run <code>offbeat import</code>) to bring in years of past nights, workouts and journal entries.</p>
       </article>
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
         <h3>Your data, your format</h3>
-        <p>Plain SQLite, CSV export, and every raw frame kept, including optical and motion data, so you can recompute anything later.</p>
+        <p>Plain SQLite, CSV downloads (<code>daily.csv</code> and <code>seconds.csv</code>), and every raw optical (PPG) and motion frame kept so you can recompute anything later.</p>
       </article>
       <article class="card reveal">
         <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg></div>
         <h3>Read-only by design</h3>
-        <p>Only commands that read data or acknowledge history can be sent. Anything that could erase or reflash the strap is blocked in code.</p>
+        <p>Only commands that read data or acknowledge saved history can be sent. Anything that could erase, reboot or reflash the strap is blocked in code.</p>
       </article>
     </div>
 
     <figure class="trends-shot reveal" style="margin-left:0;margin-right:0;margin-bottom:0">
       <picture>
         <source srcset="assets/trends-dark.webp" media="(prefers-color-scheme: dark)">
-        <img src="assets/trends-light.webp" width="2480" height="2040" alt="Trend charts for recovery, HRV, resting heart rate, sleep against sleep need, and strain over 30 days.">
+        <img src="assets/trends-light.webp" alt="Trend charts for recovery, HRV, resting heart rate, sleep against sleep need, strain, and sleep timing consistency over 30 days (demo data).">
       </picture>
     </figure>
+  </section>
+
+  <section id="life" class="wrap section">
+    <div class="section-head">
+      <h2>Offbeat Life: every metric the strap can support.</h2>
+      <p class="lede">Health Monitor, Strain Coach, VO2 max, Offbeat Age &amp; Pace of Aging, intraday Stress Monitor, Sleep Coach &amp; Planner, auto-detected Workouts, Habit Journal regression impact, and Weekly/Monthly reports — all built from cited published formulas in pure Python.</p>
+    </div>
+    <figure class="shot reveal" style="margin-left:0;margin-right:0;margin-bottom:0;margin-top:44px">
+      <picture>
+        <source srcset="assets/life-dark.webp" media="(prefers-color-scheme: dark)">
+        <img src="assets/life-light.webp" alt="Offbeat Life hub showing the 5-vital Health Monitor, Strain Coach, Calories & HR Zones, and Sleep Need, Debt & Bedtime Planner (demo data).">
+      </picture>
+    </figure>
+    <p class="caption mono">Every estimate shows its formula and is clearly labelled as an estimate — not WHOOP's score and not medical advice.</p>
   </section>
 
   <section id="how" class="wrap section">
     <div class="section-head">
       <h2>Up and running in a few minutes.</h2>
-      <p class="lede">You need a Mac, Python 3.10 or newer, and <a href="https://docs.astral.sh/uv/">uv</a>.</p>
+      <p class="lede">You need a Mac, Python 3.10 or newer, and <a href="https://docs.astral.sh/uv/">uv</a>. Preview the dashboard with made-up data before you even pair your strap.</p>
     </div>
     <div class="how">
       <ol class="steps">
-        <li class="reveal"><h3>Fork and install</h3><p>Fork the repo, clone it, and run <span class="mono">uv sync</span>.</p></li>
-        <li class="reveal"><h3>Pair the strap</h3><p>Turn off your phone's Bluetooth, put the strap on its charger until it flashes blue, then run <span class="mono">offbeat status</span>.</p></li>
-        <li class="reveal"><h3>Sync</h3><p><span class="mono">offbeat sync</span> pulls everything off the strap. Do it once a day, or once a week.</p></li>
-        <li class="reveal"><h3>Look at it</h3><p><span class="mono">offbeat web</span> opens the dashboard. <span class="mono">offbeat report</span> prints the same in the terminal.</p></li>
+        <li class="reveal"><h3>Clone, install, and preview</h3><p>Run <code>uv sync</code>, then <code>uv run offbeat web --demo</code> to explore the full dashboard with synthetic data.</p></li>
+        <li class="reveal"><h3>Pair your strap</h3><p>Run <code>uv run offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check strap) — or run <code>uv run offbeat status</code>.</p></li>
+        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>), and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
+        <li class="reveal"><h3>Tune to your body</h3><p>Run <code>uv run offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
       </ol>
       <div class="backdrop reveal">
         <div class="window">
           <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">offbeat — zsh</span></div>
-<pre class="term"><span class="p">$ </span>uv run offbeat status
-strap: WHOOP 5.0
-battery: 82%
-unsynced: ~31.4 hours of data on the strap
+<pre class="term"><span class="p">$ </span>uv run offbeat doctor
+<span class="ok">ok</span>   macOS &amp; Python 3.13, database writable, Bluetooth allowed
 
 <span class="p">$ </span>uv run offbeat sync
-connected
+connected to WHOOP 5.0
   42 chunks, 113,040 new records
 <span class="ok">sync complete</span>: 113,040 new records in 96s
 
+<span class="p">$ </span>uv run offbeat calibrate
+<span class="ok">personal recovery active</span>: held-out MAE 8.3 vs default 31.2 pts
+
 <span class="p">$ </span>uv run offbeat web
-Offbeat dashboard at http://127.0.0.1:8765/
+offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
 <span class="c"># example output</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="agents" class="wrap section">
+    <div class="section-head">
+      <h2>Or let your AI coding agent run it.</h2>
+      <p class="lede">Clone the repo in Claude Code, Codex, Gemini CLI, or Cursor and say "set this up and sync my strap." Connect the optional MCP server to ask questions about your sleep, recovery and habits straight from your local database.</p>
+    </div>
+    <div class="how">
+      <div>
+        <ol class="steps">
+          <li class="reveal"><h3>Self-guiding setup</h3><p><code>AGENTS.md</code> and <code>offbeat doctor --json</code> tell any agent what is ready, what needs fixing, and how to walk you through pairing without ever risking strap data.</p></li>
+          <li class="reveal"><h3>Read-only SQL &amp; structured JSON</h3><p>Every core command supports <code>--json</code>, and the MCP server exposes your daily metrics, workouts, journal and read-only SQLite queries.</p></li>
+        </ol>
+        <div class="note-box reveal">
+          <strong>Privacy note:</strong> Offbeat itself uploads nothing. When you connect an AI agent or MCP server, whatever data that agent reads is sent to its model provider. Connect one only if you're comfortable with that, or use <code>offbeat summarize</code> with a local Hugging Face model.
+        </div>
+      </div>
+      <div class="backdrop reveal">
+        <div class="window">
+          <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">MCP server — Claude Code</span></div>
+<pre class="term"><span class="c"># Install the optional MCP extra</span>
+<span class="p">$ </span>uv sync --extra mcp
+
+<span class="c"># Register Offbeat with Claude Code (use your clone's full path)</span>
+<span class="p">$ </span>claude mcp add offbeat -- \
+    uv run --directory /path/to/offbeat --extra mcp offbeat mcp
+
+<span class="c"># Or query directly from any shell / script</span>
+<span class="p">$ </span>uv run offbeat report --days 14 --json
+<span class="p">$ </span>uv run offbeat life --json</pre>
         </div>
       </div>
     </div>
@@ -327,12 +400,16 @@ Offbeat dashboard at http://127.0.0.1:8765/
         <p>WHOOP 5.0 and MG. WHOOP 4.0 uses a different protocol and isn't supported.</p>
       </details>
       <details>
+        <summary>Do I need the terminal day to day?<i class="pm" aria-hidden="true"></i></summary>
+        <p>No. Once <code>uv run offbeat web</code> is running, you can handle onboarding, strap status, syncing, live heart rate, WHOOP export import, CSV export, your profile, habit journal, and local summaries from the browser.</p>
+      </details>
+      <details>
         <summary>Are the scores the same as WHOOP's?<i class="pm" aria-hidden="true"></i></summary>
-        <p>Close, not identical. WHOOP computes its official scores on its servers. Offbeat uses formulas that were fitted against WHOOP's numbers, so treat them as estimates. It is not a medical device.</p>
+        <p>Close, not identical. WHOOP computes its official scores on its servers. Offbeat starts with published open formulas and lets you refit recovery (<code>offbeat calibrate</code>) and sleep-stage priors to your own WHOOP export. VO2 max, Offbeat Age, stress, and sleep stages use cited peer-reviewed methods and are clearly labelled as estimates. Offbeat is not a medical device.</p>
       </details>
       <details>
         <summary>Can it damage my strap?<i class="pm" aria-hidden="true"></i></summary>
-        <p>Offbeat only sends commands that read data or acknowledge what it has saved. Commands that erase, reboot or update the strap are refused in code. Keep in mind that the strap deletes history once it's acknowledged, which is why Offbeat saves every chunk first.</p>
+        <p>Offbeat only sends commands that read data or acknowledge what it has saved. Commands that erase, reboot or update the strap are refused in code. Keep in mind that the strap deletes history once it's acknowledged, which is why Offbeat saves every chunk to SQLite first.</p>
       </details>
       <details>
         <summary>Does it work on Windows or Linux?<i class="pm" aria-hidden="true"></i></summary>
