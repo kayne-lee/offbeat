@@ -17,7 +17,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync
-      - run: uv run pytest -q
+      - run: uv run pytest -q  # the core package, without optional extras
+      - run: uv run --extra mcp pytest -q
 
   dashboard:
     runs-on: ubuntu-latest

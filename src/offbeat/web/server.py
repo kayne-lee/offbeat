@@ -219,7 +219,7 @@ def serve(db: str, host: str = "127.0.0.1", port: int = 8765, demo_mode: bool = 
     app = App(db, demo_mode)
     httpd = ThreadingHTTPServer((host, port), _handler(app))
     url = f"http://{host}:{httpd.server_port}/"
-    print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  — Ctrl-C to stop")
+    print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  — Ctrl-C to stop", flush=True)  # seen at once even when piped
     if open_browser:
         threading.Timer(0.4, webbrowser.open, (url,)).start()
     try:

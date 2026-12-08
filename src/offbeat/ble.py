@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from typing import Callable
 
 from bleak import BleakClient, BleakScanner
@@ -49,11 +50,16 @@ class CommandNotAllowed(ValueError):
     pass
 
 
+def is_strap(device, advertisement) -> bool:
+    return SERVICE in (advertisement.service_uuids or []) or "whoop" in (device.name or "").lower()
+
+
 class StrapLink:
     """Connects, reassembles notifications into frames, and sends allow-listed commands."""
 
-    def __init__(self, scan_timeout: float = 20) -> None:
+    def __init__(self, scan_timeout: float = 20, pairing_wait: float = PAIRING_WAIT) -> None:
         self.scan_timeout = scan_timeout
+        self.pairing_wait = pairing_wait
         self.client: BleakClient | None = None
         self.listeners: list[Callable[[bytes], None]] = []
         self.hr_listeners: list[Callable[[int, list[int]], None]] = []
@@ -63,9 +69,7 @@ class StrapLink:
         self.name: str | None = None
 
     async def __aenter__(self) -> "StrapLink":
-        dev = await BleakScanner.find_device_by_filter(
-            lambda d, adv: SERVICE in (adv.service_uuids or []) or "whoop" in (d.name or "").lower(),
-            timeout=self.scan_timeout)
+        dev = await BleakScanner.find_device_by_filter(is_strap, timeout=self.scan_timeout)
         if dev is None:
             raise StrapNotFound(
                 "No strap found. It only talks to one device at a time: turn off Bluetooth on your phone "
@@ -82,7 +86,7 @@ class StrapLink:
         from an unpaired Mac fails and makes macOS start pairing, so keep retrying while that happens."""
         assert self.client
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + PAIRING_WAIT
+        deadline = loop.time() + self.pairing_wait
         prompted = False
         while True:
             try:
@@ -103,7 +107,8 @@ class StrapLink:
                         "Forget This Device and retry.") from e
                 self._forget_failed_notify(uuid)
                 if not prompted:
-                    print("Pairing with the strap. Accept the macOS pairing request if one appears...")
+                    print("Pairing with the strap. Accept the macOS pairing request if one appears...",
+                          file=sys.stderr, flush=True)  # stdout may be carrying --json
                     prompted = True
                 await asyncio.sleep(2)
 
