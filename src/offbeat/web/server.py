@@ -14,8 +14,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
-from ..metrics import compute_days
+from ..metrics import compute_days, main_sleep_samples
 from ..personal_recovery import load_recovery_model, recovery_model_stamp
+from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
 from . import demo
 
@@ -169,6 +170,38 @@ class App:
             return {"demo": False, "active": False, "model": "default", "reason": "not calibrated yet"}
         return {"demo": False, "model": "personal" if model.active else "default", **model.to_dict()}
 
+    def stages(self, date: str) -> dict:
+        d = dt.date.fromisoformat(date)
+        if self.demo:
+            return demo.stages(date)
+        tz = dt.datetime.now().astimezone().tzinfo
+        start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(12), tz).timestamp())
+        end = int(dt.datetime.combine(d, dt.time(18), tz).timestamp())
+        store = Store(self.db)
+        try:
+            window = store.samples(start, end)
+            priors = personal_priors_from_store(store)
+        finally:
+            store.close()
+        found = main_sleep_samples(window, d, tz)
+        if found is None:
+            return _no_stages(date)
+        _, _, sleep = found
+        result = stage_night(sleep, personal_priors=priors)
+        return _no_stages(date) if result is None else result.to_dict(date)
+
+
+def _no_stages(date: str) -> dict:
+    return {
+        "date": date,
+        "available": False,
+        "personalized": False,
+        "model": None,
+        "epoch_seconds": EPOCH_SECONDS,
+        "totals_min": None,
+        "epochs": [],
+    }
+
 
 def _baseline(rows: list[dict]) -> dict:
     out = {}
@@ -232,6 +265,8 @@ def _handler(app: App):
                     return self._json(app.normals(int(q.get("days", ["14"])[0])))
                 if url.path == "/api/day":
                     return self._json(app.day(q["date"][0]))
+                if url.path == "/api/stages":
+                    return self._json(app.stages(q["date"][0]))
                 if url.path == "/api/sync":
                     return self._json(app.sync.snapshot())
                 if url.path == "/api/recovery-model":
