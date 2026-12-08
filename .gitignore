@@ -12,5 +12,3 @@ export/
 *.csv
 .vercel/
 .env*.local
-.vercel
-.env*
