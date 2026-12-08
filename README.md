@@ -115,6 +115,31 @@ wearer; expect them to be close, not identical.
 Every raw frame from the strap is also kept (`frames` table), including optical (PPG), accelerometer and
 gyroscope records, so you can recompute anything later.
 
+### Your normal and unusual-day flags
+
+Every daily metric — HRV, resting heart rate, skin temperature, SpO₂, sleep duration, sleep start time, strain,
+steps, and (on imported WHOOP days) respiratory rate — is compared against your own rolling **28-day baseline**
+([`src/offbeat/baselines.py`](src/offbeat/baselines.py)):
+
+- **Outlier-resistant, no look-ahead:** each day's baseline uses only the previous 28 calendar days (requiring at
+  least 7 prior observations before reporting), scored with the median and MAD (`z = (x - median) / (1.4826 × MAD)`,
+  [Iglewicz & Hoaglin, 1993](https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm)) so a single bad night
+  or hard race doesn't skew your normal. Sleep start times wrap cleanly across midnight.
+- **Mixed sources:** because WHOOP's exported resting heart rate reads ~4.6 bpm higher than the strap's local
+  estimate, prior days from the other source are shifted onto the scored day's resting-HR scale before taking the
+  median and MAD. Imported history therefore seeds your normal right across the handover to Offbeat.
+- **Plain-language observations (not a medical diagnosis):**
+  - `↑` / `↓` in `offbeat report` marks any single metric at `|z| ≥ 2` ("higher/lower/later/earlier than your normal").
+  - `!` marks nights where overnight thermal/respiratory and autonomic signals shift together — elevated skin
+    temperature (`z ≥ 1.5`) alongside elevated resting HR (`z ≥ 1.5`), depressed HRV (`z ≤ -1.5`), and/or elevated
+    respiratory rate (`z ≥ 1.5`), or elevated respiratory rate with elevated resting HR / depressed HRV when skin
+    temperature is absent on older exports. This multimodal pattern is documented in consumer-wearable studies of
+    physiological stress and early illness ([Mason et al., 2022](https://doi.org/10.1038/s41598-022-07314-0);
+    [Mishra et al., 2020](https://doi.org/10.1038/s41551-020-00640-6);
+    [Miller et al., 2020](https://doi.org/10.1371/journal.pone.0243693)) and can reflect heavy training, poor sleep,
+    alcohol, stress, or coming down with something.
+- `offbeat web` also serves these per-day baselines, z-scores, and flags at `GET /api/normals?days=N`.
+
 ## Hugging Face
 
 - `offbeat summarize` runs a small instruction model (default `Qwen/Qwen2.5-1.5B-Instruct`, change with

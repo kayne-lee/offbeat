@@ -93,3 +93,23 @@ def test_bad_date_is_a_400(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         get(base + "/api/day?date=yesterday")
     assert e.value.code == 400
+
+
+def test_normals_endpoint(server):
+    empty = server(demo=False)
+    data = json.loads(get(empty + "/api/normals?days=7")[2])
+    assert data["demo"] is False and data["days"] == []
+    assert data["window_days"] == 28 and data["min_days"] == 7
+
+    with pytest.raises(urllib.error.HTTPError) as e:
+        get(empty + "/api/normals?days=nope")
+    assert e.value.code == 400
+
+    demo = server(demo=True)
+    demo_data = json.loads(get(demo + "/api/normals?days=14")[2])
+    assert demo_data["demo"] is True and len(demo_data["days"]) == 14
+    first_day = demo_data["days"][0]
+    assert first_day["metrics"]["hrv_ms"]["n"] == 28
+    assert first_day["metrics"]["hrv_ms"]["median"] is not None
+    assert first_day["metrics"]["sleep_start"]["median_hhmm"] is not None
+    assert isinstance(first_day["flags"], list)

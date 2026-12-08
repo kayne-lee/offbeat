@@ -133,6 +133,22 @@ class App:
                             "state": "SLEEP" if sleep else "WAKE"})
         return {"date": date, "minutes": minutes}
 
+    def normals(self, n: int) -> dict:
+        from ..baselines import MIN_DAYS, WINDOW_DAYS, compute_baselines, compute_normals
+
+        n = max(1, min(MAX_DAYS, n))
+        if self.demo:
+            rows = [x.row() for x in compute_baselines(demo.days(n + WINDOW_DAYS))[-n:]]
+            return {"demo": True, "window_days": WINDOW_DAYS, "min_days": MIN_DAYS, "days": rows}
+        store = Store(self.db)
+        try:
+            normals = compute_normals(store, n)
+            has_data = any(x.source or any(m.median is not None for m in x.metrics.values()) for x in normals)
+            rows = [x.row() for x in normals] if has_data else []
+            return {"demo": False, "window_days": WINDOW_DAYS, "min_days": MIN_DAYS, "days": rows}
+        finally:
+            store.close()
+
 
 def _baseline(rows: list[dict]) -> dict:
     out = {}
@@ -192,6 +208,8 @@ def _handler(app: App):
                     return self._file(target)
                 if url.path == "/api/summary":
                     return self._json(app.summary(int(q.get("days", ["14"])[0])))
+                if url.path == "/api/normals":
+                    return self._json(app.normals(int(q.get("days", ["14"])[0])))
                 if url.path == "/api/day":
                     return self._json(app.day(q["date"][0]))
                 if url.path == "/api/sync":

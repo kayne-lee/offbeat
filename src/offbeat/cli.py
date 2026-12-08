@@ -109,16 +109,25 @@ async def _live(args) -> int:
 
 
 def _report(args) -> int:
+    from .baselines import compute_normals, format_report_cell, format_report_notes
+
     store = Store(args.db)
-    days = compute_days(store, args.days)
-    cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
-            ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
+    try:
+        days = compute_days(store, args.days)
+        normals = compute_normals(store, args.days)
+    finally:
+        store.close()
+    cols = [("date", 10), ("sleep_start", 6), ("sleep_end", 5), ("asleep_h", 6), ("sleep_perf", 5), ("hrv_ms", 6),
+            ("resting_hr", 6), ("recovery", 5), ("strain", 6), ("steps", 7), ("skin_temp_c", 7), ("spo2_pct", 6),
             ("source", 6)]
     heads = ["date", "sleep", "wake", "slept", "sleep%", "HRV", "RHR", "recov", "strain", "steps", "skin°C", "SpO2", "from"]
     print("  ".join(h.rjust(w) for h, (_, w) in zip(heads, cols)))
-    for d in days:
+    for d, n in zip(days, normals):
         row = d.row()
-        print("  ".join(("-" if row[c] is None else str(row[c])).rjust(w) for c, w in cols))
+        tag = "  !" if any(f.kind == "body_strain" for f in n.flags) else ""
+        print("  ".join(format_report_cell(c, row[c], n).rjust(w) for c, w in cols) + tag)
+    for line in format_report_notes(normals):
+        print(line)
     print("\nfrom: strap = estimated on this Mac; whoop = WHOOP's own score, from your imported export.")
     print("Recovery needs about a week of nights to settle (imported nights count toward it).")
     return 0
