@@ -5,6 +5,7 @@ import asyncio
 from typing import Callable
 
 from bleak import BleakClient, BleakScanner
+from bleak.exc import BleakError
 
 from .whoop5 import FrameError, Reassembler, build_command, decode_frame
 
@@ -29,8 +30,19 @@ ALLOWED_COMMANDS = {
 }
 
 
-class StrapNotFound(RuntimeError):
+class StrapError(RuntimeError):
+    """A problem reaching the strap, with a message meant for the user."""
+
+
+class StrapNotFound(StrapError):
     pass
+
+
+class StrapNotPaired(StrapError):
+    pass
+
+
+PAIRING_WAIT = 45  # seconds to wait for the user to accept macOS's pairing prompt
 
 
 class CommandNotAllowed(ValueError):
@@ -62,8 +74,38 @@ class StrapLink:
         self.client = BleakClient(dev, timeout=30)
         await self.client.connect()
         for uuid in FROM_STRAP:
-            await self.client.start_notify(uuid, lambda _c, data, u=uuid: self._on_notify(u, bytes(data)))
+            await self._start_notify(uuid)
         return self
+
+    async def _start_notify(self, uuid: str) -> None:
+        """Subscribe to a characteristic. The strap requires an encrypted (paired) link; the first attempt
+        from an unpaired Mac fails and makes macOS start pairing, so keep retrying while that happens."""
+        assert self.client
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + PAIRING_WAIT
+        prompted = False
+        while True:
+            try:
+                await self.client.start_notify(uuid, lambda _c, data, u=uuid: self._on_notify(u, bytes(data)))
+                return
+            except BleakError as e:
+                if not _is_pairing_error(e):
+                    raise
+                if loop.time() > deadline or not self.client.is_connected:
+                    await self.__aexit__()
+                    raise StrapNotPaired(
+                        "The strap only shares data with a paired device, and this Mac isn't paired with it.\n"
+                        "  - If macOS showed a pairing request, accept it and run the command again.\n"
+                        "  - If nothing appeared, the strap is probably still bonded to your phone. Turn off "
+                        "Bluetooth on the phone (forget the strap there if you no longer use the WHOOP app), "
+                        "then try again.\n"
+                        "  - Check System Settings > Bluetooth: if the strap is listed but failing, choose "
+                        "Forget This Device and retry.") from e
+                self._forget_failed_notify(uuid)
+                if not prompted:
+                    print("Pairing with the strap. Accept the macOS pairing request if one appears...")
+                    prompted = True
+                await asyncio.sleep(2)
 
     async def __aexit__(self, *exc) -> None:
         if self.client and self.client.is_connected:
@@ -113,6 +155,24 @@ class StrapLink:
             return decode_frame(raw)
         except FrameError:
             return None
+
+
+    def _forget_failed_notify(self, uuid: str) -> None:
+        """bleak's CoreBluetooth backend registers the callback before the subscribe succeeds and leaves it
+        behind on failure, so a retry raises "Characteristic notifications already started". Clear it."""
+        assert self.client
+        char = self.client.services.get_characteristic(uuid)
+        delegate = getattr(getattr(self.client, "_backend", None), "_delegate", None)
+        if char is None or delegate is None:
+            return
+        handle = char.obj.handle()
+        for name in ("_characteristic_notify_callbacks", "_characteristic_notification_discriminators"):
+            getattr(delegate, name, {}).pop(handle, None)
+
+
+def _is_pairing_error(e: BleakError) -> bool:
+    msg = str(e).lower()
+    return "encryption is insufficient" in msg or "authentication is insufficient" in msg
 
 
 def parse_standard_hr(data: bytes) -> tuple[int, list[int]]:

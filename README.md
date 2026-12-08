@@ -1,5 +1,7 @@
 # offbeat
 
+**Website:** [kayne-lee.github.io/offbeat](https://kayne-lee.github.io/offbeat/)
+
 Keep using your **WHOOP 5.0 / MG** strap after the membership ends. offbeat syncs the strap to your Mac over
 Bluetooth, stores everything in a local SQLite database, and works out sleep, HRV, resting heart rate, recovery
 and strain on your machine. No account, no subscription, no cloud. It can also hand your data to a local Hugging
@@ -35,7 +37,17 @@ uv run offbeat report       # last 7 days
 uv run offbeat live         # live heart rate
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
+uv run offbeat web          # dashboard in your browser (add --demo to preview with made-up data)
+uv run offbeat import my_whoop_data_2026_12_08.zip   # bring in the export WHOOP emailed you
 ```
+
+`offbeat import` loads the data export you can request from WHOOP (a year of WHOOP's own recovery, HRV, resting
+HR, sleep and strain, plus sleeps, workouts and journal answers). Nights the strap didn't record show those
+scores, marked as coming from WHOOP, and they seed your recovery baseline. Importing again is safe.
+
+`offbeat web` serves the dashboard from your Mac at `http://127.0.0.1:8765/`: today's scores and heart rate,
+trends against your own average, and every night in a list you can filter by recovery. It has a **Sync strap** button, so you don't
+need the terminal day to day. It listens on this Mac only, bundles its fonts, and makes no requests to the internet.
 
 Example `report` output (illustrative numbers):
 
@@ -103,6 +115,15 @@ reverse-engineering work that library builds on.
 ```bash
 uv sync
 uv run pytest
+```
+
+The dashboard is a React + TypeScript app built with Vite, in [`frontend/`](frontend). Its build is committed to
+`src/offbeat/web/static/`, so `offbeat web` needs no Node. To work on it:
+
+```bash
+uv run offbeat web --demo --no-open      # API on :8765
+cd frontend && npm install && npm run dev  # page on :5173 with live reload, calling that API
+npm run build                            # refresh src/offbeat/web/static/ before committing
 ```
 
 ## License

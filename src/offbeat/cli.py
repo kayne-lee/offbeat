@@ -20,7 +20,7 @@ def _fmt_time(t: int | float | None) -> str:
 
 
 async def _sync(args) -> int:
-    from .ble import StrapLink, StrapNotFound
+    from .ble import StrapError, StrapLink
     from .sync import HistorySync
 
     store = Store(args.db)
@@ -38,7 +38,7 @@ async def _sync(args) -> int:
             print()
             state = "complete" if result.complete else "stopped early (run sync again to continue)"
             print(f"sync {state}: {result.records} new records in {result.seconds:.0f}s")
-    except StrapNotFound as e:
+    except StrapError as e:
         print(e, file=sys.stderr)
         return 2
     finally:
@@ -47,7 +47,7 @@ async def _sync(args) -> int:
 
 
 async def _status(args) -> int:
-    from .ble import StrapLink, StrapNotFound
+    from .ble import StrapError, StrapLink
 
     try:
         async with StrapLink() as link:
@@ -64,7 +64,7 @@ async def _status(args) -> int:
                 print(f"unsynced: ~{g['pages_behind'] / PAGES_PER_HOUR:.1f} hours of data on the strap")
             if g.get("total_pages"):
                 print(f"strap memory: ~{g['total_pages'] / PAGES_PER_HOUR / 24:.0f} days")
-    except StrapNotFound as e:
+    except StrapError as e:
         print(e, file=sys.stderr)
         return 2
     store = Store(args.db)
@@ -78,7 +78,7 @@ async def _status(args) -> int:
 
 
 async def _live(args) -> int:
-    from .ble import StrapLink, StrapNotFound
+    from .ble import StrapError, StrapLink
     from .whoop5 import FrameError, decode_frame
 
     def on_frame(raw: bytes) -> None:
@@ -102,7 +102,7 @@ async def _live(args) -> int:
                 await asyncio.sleep(args.seconds)
             finally:
                 await link.send(3, b"\x00")
-    except StrapNotFound as e:
+    except StrapError as e:
         print(e, file=sys.stderr)
         return 2
     return 0
@@ -112,13 +112,33 @@ def _report(args) -> int:
     store = Store(args.db)
     days = compute_days(store, args.days)
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
-            ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5)]
-    heads = ["date", "sleep", "wake", "slept", "sleep%", "HRV", "RHR", "recov", "strain", "steps", "skin°C", "SpO2"]
+            ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
+            ("source", 6)]
+    heads = ["date", "sleep", "wake", "slept", "sleep%", "HRV", "RHR", "recov", "strain", "steps", "skin°C", "SpO2", "from"]
     print("  ".join(h.rjust(w) for h, (_, w) in zip(heads, cols)))
     for d in days:
         row = d.row()
         print("  ".join(("-" if row[c] is None else str(row[c])).rjust(w) for c, w in cols))
-    print("\nEstimates computed on this Mac, not WHOOP's official scores. Recovery needs about a week of nights to settle.")
+    print("\nfrom: strap = estimated on this Mac; whoop = WHOOP's own score, from your imported export.")
+    print("Recovery needs about a week of nights to settle (imported nights count toward it).")
+    return 0
+
+
+def _import(args) -> int:
+    from .whoop_export import ExportError, import_export
+
+    store = Store(args.db)
+    try:
+        result = import_export(store, args.path)
+    except (ExportError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 2
+    finally:
+        store.close()
+    c = result.counts
+    print(f"imported {c.get('cycles', 0)} days ({result.first} .. {result.last}), {c.get('sleeps', 0)} sleeps, "
+          f"{c.get('workouts', 0)} workouts, {c.get('journal', 0)} journal answers")
+    print("Days the strap has no night for now show WHOOP's own scores, and those nights seed your recovery baseline.")
     return 0
 
 
@@ -151,6 +171,17 @@ def _summarize(args) -> int:
     return 0
 
 
+def _web(args) -> int:
+    from .web import serve
+
+    try:
+        serve(args.db, host=args.host, port=args.port, demo_mode=args.demo, open_browser=not args.no_open)
+    except OSError as e:
+        print(f"couldn't start the dashboard on {args.host}:{args.port}: {e.strerror or e}. Try --port.", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     from .summarize import DEFAULT_MODEL
 
@@ -164,12 +195,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seconds", type=float, default=60)
     p = sub.add_parser("report", help="daily sleep, HRV, resting HR, recovery and strain")
     p.add_argument("--days", type=int, default=7)
+    p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
+    p.add_argument("path", help="the .zip, or the folder you unzipped it into")
     p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
     p.add_argument("--out", default="export")
     p.add_argument("--days", type=int, default=30)
     p = sub.add_parser("summarize", help="written summary of recent days from a local Hugging Face model")
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--model", default=DEFAULT_MODEL)
+    p = sub.add_parser("web", help="open the dashboard in your browser (served from this Mac only)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
+    p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
+    p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
     args = ap.parse_args(argv)
 
     if args.cmd == "sync":
@@ -181,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize}[args.cmd](args)
+    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
 
 
 if __name__ == "__main__":
