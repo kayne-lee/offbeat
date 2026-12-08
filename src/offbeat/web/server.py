@@ -14,14 +14,19 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
+from ..fitness import save_workout_label
+from ..journal import compute_journal_impacts, load_entries, log_entry
+from ..life import build_life_overview, log_period_start
 from ..metrics import compute_days, main_sleep_samples
 from ..personal_recovery import load_recovery_model, recovery_model_stamp
+from ..profile import load_profile, profile_stamp, update_profile
 from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
 from . import demo
 
 STATIC = Path(__file__).parent / "static"
 MAX_DAYS = 400
+MAX_JSON_BODY = 64 * 1024
 
 
 class SyncJob:
@@ -190,6 +195,79 @@ class App:
         result = stage_night(sleep, personal_priors=priors)
         return _no_stages(date) if result is None else result.to_dict(date)
 
+    def profile_get(self) -> dict:
+        if self.demo:
+            return {"demo": True, **demo.demo_profile().to_dict()}
+        store = Store(self.db)
+        try:
+            return {"demo": False, **load_profile(store).to_dict()}
+        finally:
+            store.close()
+
+    def profile_update(self, patch: dict) -> dict:
+        store = Store(self.db)
+        try:
+            p = update_profile(store, patch)
+            with self._cache_lock:
+                self._cache.clear()
+                self._normals = None
+            return {"demo": False, **p.to_dict()}
+        finally:
+            store.close()
+
+    def life(self, n: int = 30, date: str | None = None, wake_time: str | None = None) -> dict:
+        n = max(7, min(MAX_DAYS, n))
+        if date:
+            dt.date.fromisoformat(date)  # validate ISO format -> 400 on bad date
+        if self.demo:
+            return demo.life_overview(n, date=date, wake_time=wake_time)
+        store = Store(self.db)
+        try:
+            return build_life_overview(store, days_count=n, date=date, wake_time=wake_time)
+        finally:
+            store.close()
+
+    def journal_get(self, n: int = 60) -> dict:
+        n = max(1, min(MAX_DAYS, n))
+        if self.demo:
+            ov = demo.life_overview(n)
+            return {"demo": True, **ov["journal"]}
+        store = Store(self.db)
+        try:
+            days = compute_days(store, max(n, 60))
+            entries = load_entries(store)
+            return {"demo": False, "entries": entries[-180:], "impact": compute_journal_impacts(entries, days)}
+        finally:
+            store.close()
+
+    def journal_post(self, body: dict) -> dict:
+        date = body.get("date") or dt.date.today().isoformat()
+        behavior = body.get("behavior") or ""
+        if "value" not in body:
+            raise ValueError("value (true/false) is required")
+        store = Store(self.db)
+        try:
+            return log_entry(store, str(date), str(behavior), bool(body["value"]), body.get("notes"))
+        finally:
+            store.close()
+
+    def workout_label_post(self, body: dict) -> dict:
+        store = Store(self.db)
+        try:
+            return save_workout_label(store, str(body.get("workout_id") or ""), str(body.get("label") or ""), body.get("notes"))
+        finally:
+            store.close()
+
+    def cycle_post(self, body: dict) -> dict:
+        start_date = str(body.get("start_date") or "")
+        if not start_date:
+            raise ValueError("start_date (YYYY-MM-DD) is required")
+        store = Store(self.db)
+        try:
+            return log_period_start(store, start_date, body.get("notes"))
+        finally:
+            store.close()
+
 
 def _no_stages(date: str) -> dict:
     return {
@@ -271,21 +349,76 @@ def _handler(app: App):
                     return self._json(app.sync.snapshot())
                 if url.path == "/api/recovery-model":
                     return self._json(app.recovery_model())
+                if url.path == "/api/profile":
+                    return self._json(app.profile_get())
+                if url.path == "/api/life":
+                    return self._json(app.life(
+                        int(q.get("days", ["30"])[0]),
+                        date=q.get("date", [None])[0],
+                        wake_time=q.get("wake", [None])[0],
+                    ))
+                if url.path == "/api/journal":
+                    return self._json(app.journal_get(int(q.get("days", ["60"])[0])))
+                if url.path == "/api/journal/impact":
+                    return self._json(app.journal_get(int(q.get("days", ["90"])[0]))["impact"])
+                if url.path == "/api/workouts":
+                    ov = app.life(int(q.get("days", ["30"])[0]))
+                    return self._json({"demo": ov["demo"], "workouts": ov["workouts"]})
+                if url.path == "/api/reports":
+                    period = q.get("period", ["weekly"])[0]
+                    if period not in ("weekly", "monthly"):
+                        raise ValueError("period must be 'weekly' or 'monthly'")
+                    ov = app.life(60)
+                    return self._json({"demo": ov["demo"], **ov["reports"][period]})
+                if url.path == "/api/health-monitor":
+                    ov = app.life(30)
+                    return self._json({"demo": ov["demo"], **ov["health_monitor"]})
+                if url.path == "/api/cycle":
+                    ov = app.life(60)
+                    return self._json({"demo": ov["demo"], **ov["cycle"]})
             except (KeyError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
             self.send_error(404)
 
+        def _read_json_body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length > MAX_JSON_BODY:
+                raise ValueError("request body too large")
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            return data
+
         def do_POST(self) -> None:
-            if urlparse(self.path).path != "/api/sync":
-                return self.send_error(404)
-            # Only the page itself may start a sync, not some other site the browser has open.
+            path = urlparse(self.path).path
+            # Only the page itself may trigger state changes, not some other site the browser has open.
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 return self._json({"error": "cross-origin request refused"}, 403)
-            if app.demo:
-                return self._json({"error": "Sync is off in demo mode."}, 409)
-            started = app.sync.start()
-            self._json(app.sync.snapshot(), 202 if started else 409)
+            if path == "/api/sync":
+                if app.demo:
+                    return self._json({"error": "Sync is off in demo mode."}, 409)
+                started = app.sync.start()
+                return self._json(app.sync.snapshot(), 202 if started else 409)
+            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle"):
+                if app.demo:
+                    return self._json({"error": "Edits are off in demo mode."}, 409)
+                try:
+                    body = self._read_json_body()
+                    if path == "/api/profile":
+                        return self._json(app.profile_update(body))
+                    if path == "/api/journal":
+                        return self._json(app.journal_post(body))
+                    if path == "/api/workouts/label":
+                        return self._json(app.workout_label_post(body))
+                    if path == "/api/cycle":
+                        return self._json(app.cycle_post(body))
+                except (KeyError, ValueError, json.JSONDecodeError) as e:
+                    return self._json({"error": str(e)}, 400)
+            return self.send_error(404)
 
     return Handler
 

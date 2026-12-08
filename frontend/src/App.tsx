@@ -3,6 +3,7 @@ import type { SyncState } from "./api";
 import { About, Footer, Toast } from "./components/About";
 import { Header } from "./components/Header";
 import { Hero } from "./components/Hero";
+import { LifeHub } from "./components/LifeHub";
 import { Nights, type ZoneFilter } from "./components/Nights";
 import { Today } from "./components/Today";
 import { RANGES, Trends } from "./components/Trends";
@@ -94,6 +95,13 @@ export function App() {
         {summary && (
           <>
             <Trends summary={summary} days={days} setDays={setDays} onPick={pickAndShow} />
+            <LifeHub
+              days={days}
+              selectedDate={selected}
+              reloadKey={reloadKey}
+              onChanged={() => setReloadKey((k) => k + 1)}
+              onToast={(title, body) => setToast({ title, body, autoHide: 5000 })}
+            />
             <Nights days={rows} selected={selected} filter={filter} setFilter={setFilter} onPick={pickAndShow} />
           </>
         )}
