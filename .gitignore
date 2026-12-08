@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+# your health data never goes in git
+*.db
+*.db-journal
+export/
+*.csv

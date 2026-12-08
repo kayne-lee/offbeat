@@ -1,0 +1,28 @@
+[project]
+name = "freestrap"
+version = "0.1.0"
+description = "Use your WHOOP 5.0 / MG strap on your Mac over Bluetooth: no account, no subscription, no cloud."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "src/freestrap/whoop5/LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["bleak>=0.22"]
+
+[project.optional-dependencies]
+ml = ["transformers>=4.45", "torch>=2.3", "accelerate>=0.34"]
+
+[project.scripts]
+freestrap = "freestrap.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/freestrap"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
