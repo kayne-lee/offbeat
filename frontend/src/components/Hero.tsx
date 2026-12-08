@@ -41,14 +41,15 @@ export function Hero({ summary, day }: { summary: Summary; day: Day | undefined 
           <p className="lede">
             {lede(day, summary.baseline.hrv_ms)}
             {day.source === "whoop" && " Scored by WHOOP, from your export."}
+            {day.source === "strap" && " Estimated from your strap."}
           </p>
         </>
       ) : (
         <>
           <h1>No data on this Mac yet.</h1>
           <p className="lede">
-            Put the strap in pairing mode (flashing blue), then press <strong>Sync strap</strong>. To bring in your
-            history, run <span className="mono">uv run offbeat import my_whoop_data.zip</span>.
+            Follow the setup steps below to pair and sync your strap, or drop in your{" "}
+            <span className="mono">my_whoop_data_*.zip</span> export.
           </p>
         </>
       )}

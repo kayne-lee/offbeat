@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import type { Day, Summary } from "../api";
-import { fmtH, fmtLong, fmtNum, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
+import type { Day, Summary, SyncState } from "../api";
+import { fmtClock, fmtH, fmtLong, fmtNum, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
 import { HeartRateChart } from "./HeartRateChart";
+import { PairingGuide } from "./PairingGuide";
 import { Chevron, Window } from "./Window";
 
 function Stat({ label, value, sub, dot }: { label: string; value: ReactNode; sub?: string; dot?: Zone | null }) {
@@ -9,7 +10,7 @@ function Stat({ label, value, sub, dot }: { label: string; value: ReactNode; sub
     <div className="stat">
       <div className="label">{dot && <i className={`zone-dot zone-${dot}`} />}{label}</div>
       <div className="value">{value}</div>
-      <div className="sub mono">{sub || " "}</div>
+      <div className="sub mono">{sub || "\u00a0"}</div>
     </div>
   );
 }
@@ -25,9 +26,10 @@ function Mini({ label, value, unit }: { label: string; value: string; unit?: str
 
 const avg = (v: number | null | undefined, unit: string, digits = 0) => (isNum(v) ? `avg ${fmtNum(v, digits)}${unit}` : "");
 
-export function Today({ summary, day, onStep, reloadKey }: {
+export function Today({ summary, day, sync, onStep, reloadKey }: {
   summary: Summary;
   day: Day | undefined;
+  sync?: SyncState | null;
   onStep: (dir: -1 | 1) => void;
   reloadKey: number;
 }) {
@@ -37,6 +39,12 @@ export function Today({ summary, day, onStep, reloadKey }: {
   const d: Partial<Day> = day ?? {};
   const z = zone(d.recovery);
   const sl = hm(d.asleep_h);
+
+  const sourceBadge = d.source === "whoop" ? (
+    <span className="source-tag mono" title="WHOOP's own scores, from your imported export">From WHOOP export</span>
+  ) : d.source === "strap" ? (
+    <span className="source-tag source-strap mono" title="Computed locally from your strap's raw records">From strap</span>
+  ) : undefined;
 
   const nav = (
     <div className="day-nav">
@@ -52,9 +60,24 @@ export function Today({ summary, day, onStep, reloadKey }: {
 
   return (
     <div className="backdrop backdrop-sky">
-      <Window title={day ? fmtLong(day.date) : "Today"} left={nav}
-        right={day?.source === "whoop" ? <span className="source-tag mono" title="WHOOP's own scores, from your imported export">WHOOP export</span> : undefined}>
+      <Window title={day ? fmtLong(day.date) : "Today"} left={nav} right={sourceBadge}>
         <div className="window-body">
+          {sync?.running && (
+            <div className="inline-progress mono" role="status" aria-live="polite">
+              <span className="sync-dot" aria-hidden="true" />
+              <span>
+                {sync.message ?? "Syncing strap"}
+                {sync.chunks > 0 ? ` · ${sync.chunks} chunks · ${sync.records.toLocaleString()} new records` : ""}
+                {sync.newest ? ` · up to ${fmtClock(sync.newest)}` : ""}
+              </span>
+            </div>
+          )}
+          {sync?.error && !sync.running && sync.pairing_help && (
+            <div className="inline-alert" role="alert">
+              <p>{sync.error}</p>
+              <PairingGuide errorKind={sync.error_kind} />
+            </div>
+          )}
           <div className="stats-main">
             <Stat label="Recovery" dot={z}
               value={isNum(d.recovery) ? <>{d.recovery}<small>%</small></> : "–"}

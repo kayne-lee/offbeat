@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from .metrics import compute_days
+from .metrics import compute_days, write_daily_csv, write_seconds_csv
 from .store import DEFAULT_DB, Store
 
 PAGES_PER_HOUR = 245  # wearable5.0 FINDINGS: the strap writes ~245 history pages an hour
@@ -47,23 +47,20 @@ async def _sync(args) -> int:
 
 
 async def _status(args) -> int:
-    from .ble import StrapError, StrapLink
+    from .ble import StrapError, StrapLink, read_strap_status
 
     try:
         async with StrapLink() as link:
-            print(f"strap: {link.name}")
-            hello = await link.request(145, b"\x01")
-            f = (hello or {}).get("fields") or {}
-            if f.get("battery_tenths") is not None:
-                print(f"battery: {f['battery_tenths'] / 10:.0f}%")
-            if f.get("fw_major") is not None:
-                print(f"firmware: {f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}")
-            rng = await link.request(34, b"\x00", min_len=78)
-            g = (rng or {}).get("fields") or {}
-            if g.get("pages_behind") is not None:
-                print(f"unsynced: ~{g['pages_behind'] / PAGES_PER_HOUR:.1f} hours of data on the strap")
-            if g.get("total_pages"):
-                print(f"strap memory: ~{g['total_pages'] / PAGES_PER_HOUR / 24:.0f} days")
+            info = await read_strap_status(link)
+            print(f"strap: {info['name']}")
+            if info["battery_tenths"] is not None:
+                print(f"battery: {info['battery_tenths'] / 10:.0f}%")
+            if info["firmware"] is not None:
+                print(f"firmware: {info['firmware']}")
+            if info["unsynced_hours"] is not None:
+                print(f"unsynced: ~{info['unsynced_hours']:.1f} hours of data on the strap")
+            if info["memory_days"]:
+                print(f"strap memory: ~{info['total_pages'] / PAGES_PER_HOUR / 24:.0f} days")
     except StrapError as e:
         print(e, file=sys.stderr)
         return 2
@@ -148,16 +145,10 @@ def _export(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     days = compute_days(store, args.days)
     with open(out / "daily.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(days[0].row()) if days else ["date"])
-        w.writeheader()
-        for d in days:
-            w.writerow(d.row())
+        write_daily_csv(days, f)
     start = int(time.time()) - args.days * 86400
     with open(out / "seconds.csv", "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(["unix_s", "heart_rate", "rr_ms", "skin_temp_c", "spo2_percent", "band_state", "steps"])
-        for s in store.samples(start, int(time.time()) + 86400):
-            w.writerow([s.t, s.hr, " ".join(map(str, s.rr)), s.skin_c, s.spo2, s.state, s.steps])
+        write_seconds_csv(store.samples(start, int(time.time()) + 86400), f)
     print(f"wrote {out / 'daily.csv'} and {out / 'seconds.csv'}")
     return 0
 

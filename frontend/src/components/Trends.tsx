@@ -1,6 +1,8 @@
 import type { Summary } from "../api";
-import { fmtH, fmtNum, isNum, zone } from "../format";
+import { fmtH, fmtNum, hasData, isNum, zone } from "../format";
 import { useReveal } from "../hooks";
+import { SleepScheduleCard } from "./SleepScheduleCard";
+import { SummaryCard } from "./SummaryCard";
 import { TrendChart, type TrendSpec } from "./TrendChart";
 
 export const RANGES = [7, 30, 90, 365];
@@ -47,13 +49,14 @@ export function Trends({ summary, days, setDays, onPick }: {
   setDays: (n: number) => void;
   onPick: (date: string) => void;
 }) {
+  const any = summary.days.some(hasData);
   return (
     <section id="trends" className="wrap section">
       <div className="section-head">
         <div>
           <h2>Trends</h2>
           <p className="lede">
-            {summary.days.length === 365 ? "The last year" : `The last ${summary.days.length} days`} against your average for
+            {days === 365 ? "The last year" : `The last ${days} days`} against your average for
             the same stretch.
           </p>
         </div>
@@ -67,6 +70,8 @@ export function Trends({ summary, days, setDays, onPick }: {
       </div>
       <div className="trend-grid">
         {SPECS.map((s) => <Card key={s.key} spec={s} summary={summary} onPick={onPick} />)}
+        <SleepScheduleCard rows={summary.days} consistency={summary.sleep_consistency} onPick={onPick} />
+        <SummaryCard mlAvailable={summary.ml_available} days={days} hasAnyData={any} />
       </div>
     </section>
   );

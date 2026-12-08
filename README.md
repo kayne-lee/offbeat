@@ -79,7 +79,9 @@ WHOOP's own score from an imported export.
 `offbeat web` serves a dashboard from your Mac at `http://127.0.0.1:8765/`: today's scores and heart rate, trends
 over a week to a year against your own average, and every night in a list you can filter by recovery. Its
 **Sync strap** button runs a sync, so you don't need the terminal day to day. It listens on this Mac only,
-bundles its fonts, and makes no requests to the internet.
+bundles its fonts, and makes no requests to the internet. You can also check strap battery and firmware, stream live
+heart rate, import your WHOOP `.zip` export, download `daily.csv` / `seconds.csv`, generate a local AI summary
+(when `--extra ml` is installed), and walk through first-run pairing in the browser.
 
 ### Your WHOOP history
 

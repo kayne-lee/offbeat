@@ -29,12 +29,27 @@ export function fmtH(h: number | null | undefined): string {
 export const fmtNum = (v: number | null | undefined, digits = 0) =>
   isNum(v) ? v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }) : "–";
 
+export function fmtBytes(bytes: number | null | undefined): string {
+  if (!isNum(bytes)) return "–";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function hmToMinutes(hmStr: string | null | undefined): number | null {
+  if (!hmStr || !hmStr.includes(":")) return null;
+  const [h, m] = hmStr.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
 export type Zone = "green" | "yellow" | "red";
 export const zone = (rec: number | null | undefined): Zone | null =>
   !isNum(rec) ? null : rec >= 67 ? "green" : rec >= 34 ? "yellow" : "red";
 export const ZONE_NAME: Record<Zone, string> = { green: "Recovered", yellow: "Steady", red: "Run down" };
 
-export function ago(ts: number | null): string {
+export function ago(ts: number | null | undefined): string {
   if (!ts) return "never";
   const s = Date.now() / 1000 - ts;
   if (s < 90) return "just now";

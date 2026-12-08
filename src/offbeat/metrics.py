@@ -7,6 +7,7 @@ fitted on one wearer's data: treat them as close approximations, not WHOOP's num
 from __future__ import annotations
 
 import bisect
+import csv
 import datetime as dt
 import math
 import statistics
@@ -220,3 +221,70 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             out.append(day)
         d += dt.timedelta(days=1)
     return out
+
+
+def _parse_hm(value: str | None) -> int | None:
+    if not value or ":" not in value:
+        return None
+    parts = value.split(":", 1)
+    try:
+        h, m = int(parts[0]), int(parts[1])
+    except ValueError:
+        return None
+    if not (0 <= h <= 23 and 0 <= m <= 59):
+        return None
+    return h * 60 + m
+
+
+def _circular_stats(minutes: list[int]) -> tuple[str | None, int | None]:
+    if not minutes:
+        return None, None
+    angles = [2 * math.pi * m / 1440 for m in minutes]
+    mean_angle = math.atan2(sum(math.sin(a) for a in angles), sum(math.cos(a) for a in angles))
+    mean_min = round(mean_angle * 1440 / (2 * math.pi)) % 1440
+    diffs = [((m - mean_min + 720) % 1440) - 720 for m in minutes]
+    sd = round(math.sqrt(sum(d * d for d in diffs) / len(diffs)))
+    return f"{mean_min // 60:02d}:{mean_min % 60:02d}", sd
+
+
+def sleep_consistency(days: list[Day] | list[dict]) -> dict:
+    """Typical sleep onset/offset and variability (minutes SD and 0-100 consistency score)."""
+    onsets: list[int] = []
+    offsets: list[int] = []
+    for d in days:
+        start = d["sleep_start"] if isinstance(d, dict) else d.sleep_start
+        end = d["sleep_end"] if isinstance(d, dict) else d.sleep_end
+        s_min = _parse_hm(start)
+        e_min = _parse_hm(end)
+        if s_min is not None and e_min is not None:
+            onsets.append(s_min)
+            offsets.append(e_min)
+    onset_avg, onset_sd = _circular_stats(onsets)
+    offset_avg, offset_sd = _circular_stats(offsets)
+    consistency_pct = None
+    if len(onsets) >= 2 and onset_sd is not None and offset_sd is not None:
+        consistency_pct = max(0, min(100, round(100 - (onset_sd + offset_sd) * 0.55)))
+    return {
+        "onset_avg": onset_avg,
+        "offset_avg": offset_avg,
+        "onset_sd_min": onset_sd,
+        "offset_sd_min": offset_sd,
+        "consistency_pct": consistency_pct,
+        "nights": len(onsets),
+    }
+
+
+def write_daily_csv(days: list[Day], f) -> None:
+    """Write daily summary rows to a text stream as CSV."""
+    w = csv.DictWriter(f, fieldnames=list(days[0].row()) if days else ["date"])
+    w.writeheader()
+    for d in days:
+        w.writerow(d.row())
+
+
+def write_seconds_csv(samples, f) -> None:
+    """Write per-second biometric samples to a text stream as CSV."""
+    w = csv.writer(f)
+    w.writerow(["unix_s", "heart_rate", "rr_ms", "skin_temp_c", "spo2_percent", "band_state", "steps"])
+    for s in samples:
+        w.writerow([s.t, s.hr, " ".join(map(str, s.rr)), s.skin_c, s.spo2, s.state, s.steps])

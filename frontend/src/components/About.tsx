@@ -35,8 +35,9 @@ export function About({ db }: { db: string | null }) {
           than cardio does, so those days read lower than they felt.
         </Item>
         <Item q="What happens to my WHOOP export?">
-          Run <span className="mono">uv run offbeat import my_whoop_data.zip</span> and its year of history goes into
-          the same database. Nights the strap didn't record show WHOOP's own scores, marked “WHOOP export”. Those
+          Drop <span className="mono">my_whoop_data_*.zip</span> into the Import card below (or run{" "}
+          <span className="mono">uv run offbeat import my_whoop_data.zip</span>) and its year of history goes into
+          the same database. Nights the strap didn't record show WHOOP's own scores, marked “From WHOOP export”. Those
           nights also count toward your recovery baseline, so recovery from the strap is meaningful from the first
           night. WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in
           that chart where one source hands over to the other.

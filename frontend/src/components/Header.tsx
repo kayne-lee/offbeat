@@ -6,7 +6,9 @@ export function Header({ demo, sync, onSync }: { demo: boolean; sync: SyncState 
   const label = demo
     ? "Demo data"
     : running
-      ? sync!.chunks ? `Syncing · ${sync!.chunks} chunks` : `${sync!.message ?? "Syncing"}…`
+      ? sync!.chunks
+        ? `${sync!.chunks} chunks · ${sync!.records.toLocaleString()} rec`
+        : `${sync!.message ?? "Syncing"}…`
       : "Sync strap";
   const cls = ["pill", "pill-dark", running && "is-syncing", !running && sync?.error && "is-error", demo && "is-demo"]
     .filter(Boolean).join(" ");
@@ -23,6 +25,7 @@ export function Header({ demo, sync, onSync }: { demo: boolean; sync: SyncState 
           <a href="#today">Today</a>
           <a href="#trends">Trends</a>
           <a href="#nights">Nights</a>
+          <a href="#strap">Strap</a>
           <a href="#about">About</a>
         </nav>
         <button className={cls} type="button" onClick={onSync} disabled={demo || running}>

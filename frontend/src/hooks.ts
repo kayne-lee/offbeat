@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Minute, type Summary, type SyncState } from "./api";
+import {
+  api,
+  type LiveSample,
+  type LiveState,
+  type Minute,
+  type SettingsInfo,
+  type StrapStatus,
+  type SummarizeState,
+  type Summary,
+  type SyncState,
+} from "./api";
 
 /** Width of an element in CSS pixels, kept current with a ResizeObserver. Charts draw at this width. */
 export function useWidth<T extends HTMLElement>() {
@@ -80,7 +90,7 @@ export function useSync(onFinished: (s: SyncState) => void) {
       return;
     }
     watching.current = true;
-    const t = setTimeout(() => api.syncState().then(setSync, () => {}), 1000);
+    const t = setTimeout(() => api.syncState().then(setSync, () => {}), 800);
     return () => clearTimeout(t);
   }, [sync]);
 
@@ -90,12 +100,194 @@ export function useSync(onFinished: (s: SyncState) => void) {
       if (s.error && !s.running) throw new Error(s.error);
       setSync(s);
     } catch (e) {
-      finished.current({ running: false, message: null, error: (e as Error).message, chunks: 0, records: 0,
-        newest: null, finished_at: null });
+      finished.current({
+        running: false,
+        phase: "error",
+        message: null,
+        error: (e as Error).message,
+        chunks: 0,
+        records: 0,
+        newest: null,
+        finished_at: null,
+      });
     }
   }, []);
 
   return { sync, start };
+}
+
+/** Loads passive strap/DB status and runs on-demand BLE status probes. */
+export function useStrapStatus(reloadKey: number) {
+  const [status, setStatus] = useState<StrapStatus | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const refreshPassive = useCallback(() => {
+    api.strapStatus().then(setStatus, () => {});
+  }, []);
+
+  useEffect(() => {
+    refreshPassive();
+  }, [reloadKey, refreshPassive]);
+
+  const check = useCallback(async (): Promise<StrapStatus | null> => {
+    setChecking(true);
+    try {
+      const res = await api.checkStrapStatus();
+      if (res.busy && !res.strap && res.error) {
+        setStatus((prev) => prev ? { ...prev, busy: true, operation: res.operation ?? prev.operation, error: res.error } : res);
+        return res;
+      }
+      setStatus(res);
+      return res;
+    } catch (e) {
+      const msg = (e as Error).message;
+      setStatus((prev) => prev ? { ...prev, error: msg } : null);
+      return null;
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
+  return { status, checking, check, refreshPassive };
+}
+
+/** Manages live heart-rate streaming over Server-Sent Events (or a clearly-labelled demo simulation). */
+export function useLiveHr(demo: boolean) {
+  const [live, setLive] = useState<LiveState | null>(null);
+  const [samples, setSamples] = useState<LiveSample[]>([]);
+  const [simulating, setSimulating] = useState(false);
+  const esRef = useRef<EventSource | null>(null);
+  const simTimerRef = useRef<number | null>(null);
+
+  const closeStream = useCallback(() => {
+    if (esRef.current) {
+      esRef.current.close();
+      esRef.current = null;
+    }
+  }, []);
+
+  const openStream = useCallback(() => {
+    closeStream();
+    const es = new EventSource("/api/live/stream");
+    esRef.current = es;
+    es.addEventListener("status", (ev) => {
+      try {
+        setLive(JSON.parse((ev as MessageEvent).data));
+      } catch { /* ignore */ }
+    });
+    es.addEventListener("hr", (ev) => {
+      try {
+        const s = JSON.parse((ev as MessageEvent).data) as LiveSample;
+        setSamples((prev) => [...prev.slice(-119), s]);
+        setLive((prev) => prev ? {
+          ...prev,
+          hr: s.hr,
+          rr: s.rr,
+          last_sample_at: s.t,
+          samples_count: prev.samples_count + 1,
+        } : prev);
+      } catch { /* ignore */ }
+    });
+    es.addEventListener("error", (ev) => {
+      if ((ev as MessageEvent).data) {
+        try {
+          setLive(JSON.parse((ev as MessageEvent).data));
+        } catch { /* ignore */ }
+      }
+    });
+    es.addEventListener("done", (ev) => {
+      try {
+        setLive(JSON.parse((ev as MessageEvent).data));
+      } catch { /* ignore */ }
+      closeStream();
+    });
+    es.onerror = () => {
+      api.liveState().then((s) => {
+        setLive(s);
+        if (!s.running) closeStream();
+      }, () => closeStream());
+    };
+  }, [closeStream]);
+
+  useEffect(() => {
+    api.liveState().then((s) => {
+      setLive(s);
+      if (s.running) openStream();
+    }, () => {});
+    return () => {
+      closeStream();
+      if (simTimerRef.current !== null) window.clearInterval(simTimerRef.current);
+    };
+  }, [openStream, closeStream]);
+
+  const start = useCallback(async () => {
+    if (demo) return;
+    setSamples([]);
+    const res = await api.startLive();
+    setLive(res);
+    if (res.running) openStream();
+  }, [demo, openStream]);
+
+  const stop = useCallback(async () => {
+    if (simulating) {
+      if (simTimerRef.current !== null) {
+        window.clearInterval(simTimerRef.current);
+        simTimerRef.current = null;
+      }
+      setSimulating(false);
+      return;
+    }
+    const res = await api.stopLive();
+    setLive(res);
+    closeStream();
+  }, [simulating, closeStream]);
+
+  const startDemoSim = useCallback(() => {
+    if (!demo || simulating) return;
+    setSamples([]);
+    setSimulating(true);
+    let tick = 0;
+    const push = () => {
+      tick += 1;
+      const hr = Math.round(64 + 4 * Math.sin(tick / 4) + ((tick % 5) - 2));
+      const rr = [Math.round(60000 / hr), Math.round(60000 / (hr + 1))];
+      setSamples((prev) => [...prev.slice(-119), { t: Date.now() / 1000, hr, rr }]);
+    };
+    push();
+    simTimerRef.current = window.setInterval(push, 1000);
+  }, [demo, simulating]);
+
+  return { live, samples, simulating, start, stop, startDemoSim };
+}
+
+/** Runs and polls the local Hugging Face written summary job. */
+export function useSummarize() {
+  const [state, setState] = useState<SummarizeState | null>(null);
+
+  useEffect(() => {
+    api.summarizeState().then(setState, () => {});
+  }, []);
+
+  useEffect(() => {
+    if (!state?.running) return;
+    const t = setTimeout(() => api.summarizeState().then(setState, () => {}), 800);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  const generate = useCallback(async (days: number) => {
+    const res = await api.startSummarize(days);
+    setState(res);
+  }, []);
+
+  return { state, generate };
+}
+
+export function useSettings(reloadKey: number) {
+  const [settings, setSettings] = useState<SettingsInfo | null>(null);
+  useEffect(() => {
+    api.settings().then(setSettings, () => {});
+  }, [reloadKey]);
+  return settings;
 }
 
 /** Adds the "in" class once the element scrolls into view. */
@@ -104,7 +296,6 @@ export function useReveal<T extends HTMLElement>() {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    // Anything already on screen shows at once; only content further down fades in as you scroll to it.
     if (!("IntersectionObserver" in window) || el.getBoundingClientRect().top < window.innerHeight) {
       el.classList.add("in");
       return;

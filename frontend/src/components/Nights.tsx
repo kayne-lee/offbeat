@@ -36,6 +36,7 @@ export function Nights({ days, selected, filter, setFilter, onPick }: {
               <p className="side-head">Favorites</p>
               <a href="#today" className="side-item">Today</a>
               <a href="#trends" className="side-item">Trends</a>
+              <a href="#strap" className="side-item">Strap & data</a>
               <p className="side-head">Tags</p>
               {TAGS.map((t) => (
                 <button key={t.zone} type="button" className="side-item" aria-pressed={filter === t.zone}
@@ -77,7 +78,13 @@ export function Nights({ days, selected, filter, setFilter, onPick }: {
                         </td>
                         <td className="num">{fmtNum(r.strain, 1)}</td>
                         <td className="num">{fmtNum(r.steps)}</td>
-                        <td className="src">{r.source === "whoop" ? "WHOOP" : r.source === "strap" ? "Strap" : "–"}</td>
+                        <td className="src">
+                          {r.source ? (
+                            <span className={`source-pill mono ${r.source === "whoop" ? "is-whoop" : "is-strap"}`}>
+                              {r.source === "whoop" ? "WHOOP" : "Strap"}
+                            </span>
+                          ) : "–"}
+                        </td>
                       </tr>
                     );
                   })}

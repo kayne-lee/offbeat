@@ -52,8 +52,9 @@ class CommandNotAllowed(ValueError):
 class StrapLink:
     """Connects, reassembles notifications into frames, and sends allow-listed commands."""
 
-    def __init__(self, scan_timeout: float = 20) -> None:
+    def __init__(self, scan_timeout: float = 20, on_pairing: Callable[[], None] | None = None) -> None:
         self.scan_timeout = scan_timeout
+        self.on_pairing = on_pairing
         self.client: BleakClient | None = None
         self.listeners: list[Callable[[bytes], None]] = []
         self.hr_listeners: list[Callable[[int, list[int]], None]] = []
@@ -103,6 +104,8 @@ class StrapLink:
                         "Forget This Device and retry.") from e
                 self._forget_failed_notify(uuid)
                 if not prompted:
+                    if self.on_pairing:
+                        self.on_pairing()
                     print("Pairing with the strap. Accept the macOS pairing request if one appears...")
                     prompted = True
                 await asyncio.sleep(2)
@@ -193,3 +196,33 @@ def parse_standard_hr(data: bytes) -> tuple[int, list[int]]:
             rr.append(round(int.from_bytes(data[i:i + 2], "little") * 1000 / 1024))
             i += 2
     return hr, rr
+
+
+PAGES_PER_HOUR = 245  # wearable5.0 FINDINGS: the strap writes ~245 history pages an hour
+
+
+async def read_strap_status(link) -> dict:
+    """Query hello + data-range over an open StrapLink and return structured status fields."""
+    hello = await link.request(145, b"\x01")
+    f = (hello or {}).get("fields") or {}
+    rng = await link.request(34, b"\x00", min_len=78)
+    g = (rng or {}).get("fields") or {}
+    battery_tenths = f.get("battery_tenths")
+    pages_behind = g.get("pages_behind")
+    total_pages = g.get("total_pages")
+    firmware = (
+        f"{f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}"
+        if f.get("fw_major") is not None
+        else None
+    )
+    return {
+        "connected": True,
+        "name": getattr(link, "name", None),
+        "battery_tenths": battery_tenths,
+        "battery_pct": round(battery_tenths / 10) if battery_tenths is not None else None,
+        "firmware": firmware,
+        "pages_behind": pages_behind,
+        "total_pages": total_pages,
+        "unsynced_hours": round(pages_behind / PAGES_PER_HOUR, 1) if pages_behind is not None else None,
+        "memory_days": round(total_pages / PAGES_PER_HOUR / 24) if total_pages else None,
+    }
