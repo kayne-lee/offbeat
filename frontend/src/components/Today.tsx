@@ -53,7 +53,9 @@ export function Today({ summary, day, onStep, reloadKey }: {
   return (
     <div className="backdrop backdrop-sky">
       <Window title={day ? fmtLong(day.date) : "Today"} left={nav}
-        right={day?.source === "whoop" ? <span className="source-tag mono" title="WHOOP's own scores, from your imported export">WHOOP export</span> : undefined}>
+        right={day?.source === "whoop"
+          ? <span className="source-tag mono" title="WHOOP's own scores, from your imported export">from WHOOP export</span>
+          : day?.source === "strap" ? <span className="source-tag mono" title="Computed on this Mac from the strap's records">from strap</span> : undefined}>
         <div className="window-body">
           <div className="stats-main">
             <Stat label="Recovery" dot={z}
@@ -81,6 +83,7 @@ export function Today({ summary, day, onStep, reloadKey }: {
             </div>
             <HeartRateChart date={day?.date ?? null} reloadKey={reloadKey} imported={day?.source === "whoop"} />
           </div>
+          {/* A hypnogram (sleep stages) and "vs your normal" markers go below the heart rate once the personal models land. */}
         </div>
       </Window>
     </div>

@@ -1,8 +1,10 @@
-import type { SyncState } from "../api";
+import type { StrapOp, SyncState } from "../api";
+import { busyNote } from "./Strap";
 import { Mark } from "./Window";
 
-export function Header({ demo, sync, onSync }: { demo: boolean; sync: SyncState | null; onSync: () => void }) {
+export function Header({ demo, sync, busy, onSync }: { demo: boolean; sync: SyncState | null; busy: StrapOp | null; onSync: () => void }) {
   const running = !!sync?.running;
+  const blocked = busyNote(busy, "sync");
   const label = demo
     ? "Demo data"
     : running
@@ -23,12 +25,15 @@ export function Header({ demo, sync, onSync }: { demo: boolean; sync: SyncState 
           <a href="#today">Today</a>
           <a href="#trends">Trends</a>
           <a href="#nights">Nights</a>
-          <a href="#about">About</a>
+          <a href="#strap">Strap</a>
+          <a href="#data">Data</a>
         </nav>
-        <button className={cls} type="button" onClick={onSync} disabled={demo || running}>
+        <button className={cls} type="button" onClick={onSync} disabled={demo || running || !!blocked}
+          title={demo ? "Sync is off in demo mode" : blocked ?? undefined} aria-describedby={sync?.error && !running ? "sync-error-hint" : undefined}>
           <span className="sync-dot" aria-hidden="true" />
           <span>{label}</span>
         </button>
+        {sync?.error && !running && <span id="sync-error-hint" className="visually-hidden">The last sync failed. See Your strap for what to do.</span>}
       </div>
     </header>
   );

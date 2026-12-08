@@ -1,6 +1,7 @@
 import type { Summary } from "../api";
 import { fmtH, fmtNum, isNum, zone } from "../format";
 import { useReveal } from "../hooks";
+import { SleepTiming } from "./SleepTiming";
 import { TrendChart, type TrendSpec } from "./TrendChart";
 
 export const RANGES = [7, 30, 90, 365];
@@ -47,6 +48,8 @@ export function Trends({ summary, days, setDays, onPick }: {
   setDays: (n: number) => void;
   onPick: (date: string) => void;
 }) {
+  const fromStrap = summary.days.filter((r) => r.source === "strap").length;
+  const fromWhoop = summary.days.filter((r) => r.source === "whoop").length;
   return (
     <section id="trends" className="wrap section">
       <div className="section-head">
@@ -56,6 +59,12 @@ export function Trends({ summary, days, setDays, onPick }: {
             {summary.days.length === 365 ? "The last year" : `The last ${summary.days.length} days`} against your average for
             the same stretch.
           </p>
+          {fromWhoop > 0 && (
+            <p className="source-legend mono" aria-label={`${fromStrap} days computed from the strap, ${fromWhoop} days from your WHOOP export`}>
+              <span><i className="swatch swatch-strap" />strap · {fromStrap} {fromStrap === 1 ? "day" : "days"}, computed on this Mac</span>
+              <span><i className="swatch swatch-whoop" />WHOOP export · {fromWhoop} {fromWhoop === 1 ? "day" : "days"}, WHOOP's own scores</span>
+            </p>
+          )}
         </div>
         <div className="segmented" role="radiogroup" aria-label="Range">
           {RANGES.map((n) => (
@@ -67,6 +76,8 @@ export function Trends({ summary, days, setDays, onPick }: {
       </div>
       <div className="trend-grid">
         {SPECS.map((s) => <Card key={s.key} spec={s} summary={summary} onPick={onPick} />)}
+        <SleepTiming rows={summary.days} onPick={onPick} />
+        {/* Personal-model cards (sleep stages, "vs your normal") slot in here once their endpoints exist. */}
       </div>
     </section>
   );

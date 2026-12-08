@@ -27,14 +27,26 @@ def table(days: list[Day]) -> str:
     return "\n".join(lines)
 
 
-def summarize(days: list[Day], model: str = DEFAULT_MODEL, max_new_tokens: int = 300) -> str:
+def available() -> bool:
+    """True when the `ml` extra is installed (checked without importing the heavy packages)."""
+    from importlib.util import find_spec
+
+    return find_spec("transformers") is not None and find_spec("torch") is not None
+
+
+def load(model: str = DEFAULT_MODEL):
+    """The text-generation pipeline. Downloads the model the first time, which can take a while."""
     try:
         import torch
         from transformers import pipeline
     except ImportError as e:  # pragma: no cover - depends on optional extra
         raise SystemExit("summarize needs the ml extra: uv sync --extra ml") from e
     device = "mps" if torch.backends.mps.is_available() else "cpu"
-    generate = pipeline("text-generation", model=model, device=device, torch_dtype="auto")
+    return pipeline("text-generation", model=model, device=device, torch_dtype="auto")
+
+
+def summarize(days: list[Day], model: str = DEFAULT_MODEL, max_new_tokens: int = 300, generate=None) -> str:
+    generate = generate or load(model)
     messages = [{"role": "user", "content": PROMPT.format(table=table(days))}]
     out = generate(messages, max_new_tokens=max_new_tokens, do_sample=False)
     return out[0]["generated_text"][-1]["content"].strip()
