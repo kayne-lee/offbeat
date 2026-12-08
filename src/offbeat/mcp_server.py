@@ -148,7 +148,8 @@ def build_server(db: str | Path) -> MCPServer:
     @tool(ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False))
     def import_whoop_export(path: str) -> str:
         """WRITES to the database: imports the data export WHOOP emailed (my_whoop_data_*.zip, or its unzipped
-        folder) from a path on this Mac. Importing the same export again replaces rows rather than duplicating."""
+        folder) from an absolute path (or ~/...) on this Mac. Importing the same export again replaces rows rather than
+        duplicating."""
         try:
             store = Store(db)
             try:

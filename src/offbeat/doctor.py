@@ -26,7 +26,7 @@ OK, WARN, FAIL, SKIP = "ok", "warn", "fail", "skip"  # only FAIL makes the exit 
 STATIC = Path(__file__).parent / "web" / "static"
 MIN_PYTHON = (3, 10)
 PROBE_SCAN_TIMEOUT = 10.0
-PROBE_EXTRA_SECONDS = 40.0  # starting Python, connecting and subscribing, on top of the scan
+PROBE_EXTRA_SECONDS = 45.0  # starting Python, connecting and subscribing, on top of the scan
 
 
 @dataclass
@@ -80,7 +80,7 @@ async def probe(scan_timeout: float, connect: bool) -> dict:
     try:
         async with BleakClient(device, timeout=20) as client:
             # the strap only lets a paired device subscribe
-            await client.start_notify(FROM_STRAP[0], lambda *_: None)
+            await asyncio.wait_for(client.start_notify(FROM_STRAP[0], lambda *_: None), 15)
             result["paired"] = True
     except Exception as e:
         if _is_pairing_error(e):
