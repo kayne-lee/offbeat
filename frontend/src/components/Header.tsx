@@ -22,6 +22,7 @@ export function Header({ demo, sync, onSync }: { demo: boolean; sync: SyncState 
         <nav aria-label="Sections">
           <a href="#today">Today</a>
           <a href="#trends">Trends</a>
+          <a href="#life">Life</a>
           <a href="#nights">Nights</a>
           <a href="#about">About</a>
         </nav>

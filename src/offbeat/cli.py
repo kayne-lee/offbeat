@@ -111,6 +111,9 @@ async def _live(args) -> int:
 
 
 def _report(args) -> int:
+    if getattr(args, "period", None):
+        from .life_cli import cmd_period_report
+        return cmd_period_report(args)
     store = Store(args.db)
     history = compute_days(store, args.days, lead=WINDOW_DAYS)
     days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
@@ -217,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seconds", type=float, default=60)
     p = sub.add_parser("report", help="daily sleep, HRV, resting HR, recovery and strain")
     p.add_argument("--days", type=int, default=7)
+    p.add_argument("--period", choices=("weekly", "monthly"), default=None, help="weekly or monthly comparison report")
+    p.add_argument("--json", action="store_true", help="print weekly/monthly report as JSON")
     p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
     p.add_argument("path", help="the .zip, or the folder you unzipped it into")
     p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
@@ -232,6 +237,55 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
     p = sub.add_parser("calibrate", help="fit and validate a personal recovery model from your WHOOP export")
     p.add_argument("--json", action="store_true", help="print calibration metrics as JSON")
+
+    p = sub.add_parser("profile", help="view or edit your local user profile (age, sex, height, weight, max HR)")
+    p.add_argument("--birth-year", type=int, default=None)
+    p.add_argument("--age", type=int, default=None)
+    p.add_argument("--sex", choices=("male", "female", "other"), default=None)
+    p.add_argument("--height-cm", type=float, default=None)
+    p.add_argument("--weight-kg", type=float, default=None)
+    p.add_argument("--max-hr", type=int, default=None)
+    p.add_argument("--sleep-baseline-h", type=float, default=None)
+    p.add_argument("--wake-time", default=None, help="target wake time HH:MM for sleep planner")
+    p.add_argument("--cycle-tracking", action=argparse.BooleanOptionalAction, default=None, help="opt in/out of cycle insights")
+    p.add_argument("--clear", action="store_true", help="clear all profile fields")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("life", help="VO2 max, Offbeat Age, HR zones, calories, stress, sleep coach, strain target, health monitor")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--date", default=None, help="ISO date YYYY-MM-DD (default: latest day with data)")
+    p.add_argument("--wake", default=None, help="target wake time HH:MM for sleep planner")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("workouts", help="auto-detected and imported workouts (with optional label editing)")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--set-label", nargs=2, metavar=("WORKOUT_ID", "LABEL"), default=None)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("journal", help="log daily behaviors and inspect their estimated impact")
+    jsub = p.add_subparsers(dest="action", required=True)
+    jl = jsub.add_parser("log", help="log one behavior (yes/no)")
+    jl.add_argument("behavior", help="e.g. alcohol, late_caffeine, meditation, or custom name")
+    jl.add_argument("answer", help="yes or no")
+    jl.add_argument("--date", default=None, help="ISO date YYYY-MM-DD (default: today)")
+    jl.add_argument("--notes", default=None)
+    jl.add_argument("--json", action="store_true")
+    jls = jsub.add_parser("list", help="list recent journal entries")
+    jls.add_argument("--limit", type=int, default=30)
+    jls.add_argument("--json", action="store_true")
+    ji = jsub.add_parser("impact", help="regression impact estimates on recovery, HRV, and sleep")
+    ji.add_argument("--days", type=int, default=90)
+    ji.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("cycle", help="opt-in cycle insights (period logging and skin-temp phase estimate)")
+    csub = p.add_subparsers(dest="action", required=True)
+    cs = csub.add_parser("status", help="show current cycle phase estimate")
+    cs.add_argument("--json", action="store_true")
+    cl = csub.add_parser("log", help="log a period start date")
+    cl.add_argument("date", help="ISO date YYYY-MM-DD")
+    cl.add_argument("--notes", default=None)
+    cl.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
 
     if args.cmd == "sync":
@@ -243,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
+    if args.cmd in ("profile", "life", "workouts", "journal", "cycle"):
+        from .life_cli import cmd_cycle, cmd_journal, cmd_life, cmd_profile, cmd_workouts
+        return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,
+                "journal": cmd_journal, "cycle": cmd_cycle}[args.cmd](args)
     return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
             "calibrate": _calibrate}[args.cmd](args)
 
