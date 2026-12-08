@@ -24,7 +24,7 @@ Requires macOS, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/kayne-lee/offbeat
 cd offbeat
-uv sync                 # add --extra ml for the Hugging Face summary
+uv sync                 # add --extra mcp for the MCP server, or --extra ml for the Hugging Face summary
 ```
 
 The first time you connect, macOS asks for Bluetooth permission for your terminal app. Allow it
@@ -49,6 +49,7 @@ and repeat step 2.
 ## Use
 
 ```bash
+uv run offbeat doctor       # check Python, uv, Bluetooth, strap, database, dashboard, extras
 uv run offbeat status       # battery, firmware, hours of unsynced data
 uv run offbeat sync         # download history from the strap
 uv run offbeat report       # last 7 days in the terminal
@@ -57,6 +58,7 @@ uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP
 uv run offbeat live         # live heart rate
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
+uv run offbeat mcp          # stdio MCP server for coding agents (needs --extra mcp)
 ```
 
 The strap holds about three weeks of data, so syncing once a day (or even once a week) loses nothing.
@@ -114,6 +116,36 @@ wearer; expect them to be close, not identical.
 
 Every raw frame from the strap is also kept (`frames` table), including optical (PPG), accelerometer and
 gyroscope records, so you can recompute anything later.
+
+## Use with AI agents (MCP & CLI)
+
+Offbeat ships with [`AGENTS.md`](AGENTS.md) (and [`CLAUDE.md`](CLAUDE.md)) so coding agents such as Claude Code,
+Codex, Cursor, and Gemini CLI can set up the repo, run diagnostics (`offbeat doctor`), and query your local database.
+
+- **Structured JSON output:** `doctor`, `status`, `report`, `import`, and `sync` accept `--json` for machine-readable
+  output (human-readable output stays the default).
+- **MCP server (stdio):** install the optional MCP extra (`uv sync --extra mcp`) to expose local tools (`get_status`,
+  `get_days`, `get_day`, `sync_strap`, `import_whoop_export`, and read-only `query_*` helpers) over stdio.
+
+Add it to **Claude Code**:
+
+```bash
+uv sync --extra mcp
+claude mcp add offbeat -- uv run --directory /path/to/offbeat offbeat mcp
+```
+
+Or add it to any other MCP client (Codex, Cursor, Gemini CLI, Claude Desktop) with a stdio server entry:
+
+```json
+{
+  "mcpServers": {
+    "offbeat": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/offbeat", "offbeat", "mcp"]
+    }
+  }
+}
+```
 
 ## Hugging Face
 

@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import jsonout
 from .metrics import compute_days
 from .store import DEFAULT_DB, Store
 
@@ -20,26 +21,42 @@ def _fmt_time(t: int | float | None) -> str:
 
 
 async def _sync(args) -> int:
-    from .ble import StrapError, StrapLink
+    from .ble import PAIRING_WAIT, StrapError, StrapLink
     from .sync import HistorySync
 
+    pair_timeout = 0.0 if args.no_pair_wait else PAIRING_WAIT
     store = Store(args.db)
     try:
-        async with StrapLink() as link:
-            print(f"connected to {link.name}")
+        async with StrapLink(scan_timeout=args.timeout, pair_timeout=pair_timeout, quiet=args.json) as link:
+            if not args.json:
+                print(f"connected to {link.name}")
             await link.request(145, b"\x01")  # GET_HELLO, as the official app does first
 
             def progress(chunks: int, records: int, newest: int | None) -> None:
                 print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
 
-            sync = HistorySync(store, link.send, progress)
+            sync = HistorySync(store, link.send, None if args.json else progress)
             link.listeners.append(sync.feed)
-            result = await sync.run(max_seconds=args.max_minutes * 60)
-            print()
-            state = "complete" if result.complete else "stopped early (run sync again to continue)"
-            print(f"sync {state}: {result.records} new records in {result.seconds:.0f}s")
+            result = await sync.run(idle_seconds=args.idle_seconds, max_seconds=args.max_minutes * 60)
+            if args.json:
+                jsonout.emit(jsonout.sync_payload(
+                    args.db,
+                    strap_name=link.name,
+                    chunks=result.chunks,
+                    records=result.records,
+                    complete=result.complete,
+                    seconds=result.seconds,
+                    newest=sync.newest,
+                ))
+            else:
+                print()
+                state = "complete" if result.complete else "stopped early (run sync again to continue)"
+                print(f"sync {state}: {result.records} new records in {result.seconds:.0f}s")
     except StrapError as e:
-        print(e, file=sys.stderr)
+        if args.json:
+            jsonout.emit(jsonout.sync_payload(args.db, error=e))
+        else:
+            print(jsonout.single_line_error(e), file=sys.stderr)
         return 2
     finally:
         store.close()
@@ -47,38 +64,67 @@ async def _sync(args) -> int:
 
 
 async def _status(args) -> int:
-    from .ble import StrapError, StrapLink
+    from .ble import PAIRING_WAIT, StrapError, StrapLink
 
-    try:
-        async with StrapLink() as link:
-            print(f"strap: {link.name}")
-            hello = await link.request(145, b"\x01")
-            f = (hello or {}).get("fields") or {}
-            if f.get("battery_tenths") is not None:
-                print(f"battery: {f['battery_tenths'] / 10:.0f}%")
-            if f.get("fw_major") is not None:
-                print(f"firmware: {f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}")
-            rng = await link.request(34, b"\x00", min_len=78)
-            g = (rng or {}).get("fields") or {}
-            if g.get("pages_behind") is not None:
-                print(f"unsynced: ~{g['pages_behind'] / PAGES_PER_HOUR:.1f} hours of data on the strap")
-            if g.get("total_pages"):
-                print(f"strap memory: ~{g['total_pages'] / PAGES_PER_HOUR / 24:.0f} days")
-    except StrapError as e:
-        print(e, file=sys.stderr)
+    strap_info: dict | None = None
+    strap_err: StrapError | None = None
+    if not args.offline:
+        pair_timeout = 0.0 if args.no_pair_wait else PAIRING_WAIT
+        try:
+            async with StrapLink(scan_timeout=args.timeout, pair_timeout=pair_timeout, quiet=args.json) as link:
+                hello = await link.request(145, b"\x01")
+                f = (hello or {}).get("fields") or {}
+                rng = await link.request(34, b"\x00", min_len=78)
+                g = (rng or {}).get("fields") or {}
+                battery_pct = round(f["battery_tenths"] / 10, 1) if f.get("battery_tenths") is not None else None
+                firmware = (
+                    f"{f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}"
+                    if f.get("fw_major") is not None
+                    else None
+                )
+                pages_behind = g.get("pages_behind")
+                total_pages = g.get("total_pages")
+                strap_info = {
+                    "connected": True,
+                    "name": link.name,
+                    "battery_pct": battery_pct,
+                    "firmware": firmware,
+                    "unsynced_hours": round(pages_behind / PAGES_PER_HOUR, 1) if pages_behind is not None else None,
+                    "pages_behind": pages_behind,
+                    "strap_memory_days": round(total_pages / PAGES_PER_HOUR / 24, 1) if total_pages else None,
+                    "total_pages": total_pages,
+                }
+        except StrapError as e:
+            strap_err = e
+
+    db_info = jsonout.database_summary(args.db)
+    if args.json:
+        jsonout.emit(jsonout.status_payload(db_info, strap_info, error=strap_err))
+        return 2 if strap_err else 0
+
+    if strap_err is not None:
+        print(jsonout.single_line_error(strap_err), file=sys.stderr)
         return 2
-    store = Store(args.db)
-    last = store.last_sync()
-    rng = store.time_range()
-    print(f"database: {store.path}")
-    print(f"last sync: {_fmt_time(last[0]) if last else 'never'}")
-    if rng:
-        print(f"data: {_fmt_time(rng[0])} .. {_fmt_time(rng[1])}")
+
+    if strap_info is not None:
+        print(f"strap: {strap_info['name']}")
+        if strap_info["battery_pct"] is not None:
+            print(f"battery: {strap_info['battery_pct']:.0f}%")
+        if strap_info["firmware"] is not None:
+            print(f"firmware: {strap_info['firmware']}")
+        if strap_info["unsynced_hours"] is not None:
+            print(f"unsynced: ~{strap_info['unsynced_hours']:.1f} hours of data on the strap")
+        if strap_info["strap_memory_days"] is not None:
+            print(f"strap memory: ~{strap_info['strap_memory_days']:.0f} days")
+    print(f"database: {db_info['path']}")
+    print(f"last sync: {_fmt_time(db_info['last_sync_unix']) if db_info['last_sync_unix'] else 'never'}")
+    if db_info["data_start_unix"] is not None and db_info["data_end_unix"] is not None:
+        print(f"data: {_fmt_time(db_info['data_start_unix'])} .. {_fmt_time(db_info['data_end_unix'])}")
     return 0
 
 
 async def _live(args) -> int:
-    from .ble import StrapError, StrapLink
+    from .ble import PAIRING_WAIT, StrapError, StrapLink
     from .whoop5 import FrameError, decode_frame
 
     def on_frame(raw: bytes) -> None:
@@ -91,8 +137,9 @@ async def _live(args) -> int:
         rr = " ".join(str(x) for x in d.get("rr_ms") or [])
         print(f"{time.strftime('%H:%M:%S')}  {d.get('heart_rate')} bpm  rr {rr}", flush=True)
 
+    pair_timeout = 0.0 if args.no_pair_wait else PAIRING_WAIT
     try:
-        async with StrapLink() as link:
+        async with StrapLink(scan_timeout=args.timeout, pair_timeout=pair_timeout) as link:
             link.listeners.append(on_frame)
             link.hr_listeners.append(lambda hr, rr: print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {rr}", flush=True))
             if not await link.subscribe_standard_hr():
@@ -103,14 +150,20 @@ async def _live(args) -> int:
             finally:
                 await link.send(3, b"\x00")
     except StrapError as e:
-        print(e, file=sys.stderr)
+        print(jsonout.single_line_error(e), file=sys.stderr)
         return 2
     return 0
 
 
 def _report(args) -> int:
     store = Store(args.db)
-    days = compute_days(store, args.days)
+    try:
+        days = compute_days(store, args.days)
+    finally:
+        store.close()
+    if args.json:
+        jsonout.emit(jsonout.report_payload(args.db, args.days, [d.row() for d in days]))
+        return 0
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
@@ -131,15 +184,42 @@ def _import(args) -> int:
     try:
         result = import_export(store, args.path)
     except (ExportError, OSError) as e:
-        print(e, file=sys.stderr)
+        if args.json:
+            jsonout.emit(jsonout.import_payload(args.db, args.path, error=e))
+        else:
+            print(jsonout.single_line_error(e), file=sys.stderr)
         return 2
     finally:
         store.close()
+    if args.json:
+        jsonout.emit(jsonout.import_payload(args.db, args.path, counts=result.counts, first=result.first, last=result.last))
+        return 0
     c = result.counts
     print(f"imported {c.get('cycles', 0)} days ({result.first} .. {result.last}), {c.get('sleeps', 0)} sleeps, "
           f"{c.get('workouts', 0)} workouts, {c.get('journal', 0)} journal answers")
     print("Days the strap has no night for now show WHOOP's own scores, and those nights seed your recovery baseline.")
     return 0
+
+
+async def _doctor(args) -> int:
+    from .doctor import run_doctor
+
+    report = await run_doctor(args.db, scan_timeout=args.scan_timeout, skip_bluetooth=args.no_bluetooth)
+    if args.json:
+        jsonout.emit(report.to_dict())
+    else:
+        print(report.format_human())
+    return 0 if report.ok else 1
+
+
+def _mcp(args) -> int:
+    from .mcp_server import McpNotInstalledError, run_stdio
+
+    try:
+        return run_stdio(args.db)
+    except McpNotInstalledError as e:
+        print(jsonout.single_line_error(e), file=sys.stderr)
+        return 2
 
 
 def _export(args) -> int:
@@ -190,13 +270,25 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("sync", help="download stored history from the strap into the local database")
     p.add_argument("--max-minutes", type=float, default=60)
-    sub.add_parser("status", help="battery, firmware, unsynced hours, and database info")
+    p.add_argument("--idle-seconds", type=float, default=15, help="stop if the strap sends no frames for this long")
+    p.add_argument("--timeout", type=float, default=20, help="Bluetooth scan timeout in seconds")
+    p.add_argument("--no-pair-wait", action="store_true", help="fail immediately instead of waiting for macOS pairing")
+    p.add_argument("--json", action="store_true", help="emit final sync result as JSON")
+    p = sub.add_parser("status", help="battery, firmware, unsynced hours, and database info")
+    p.add_argument("--timeout", type=float, default=20, help="Bluetooth scan timeout in seconds")
+    p.add_argument("--no-pair-wait", action="store_true", help="fail immediately instead of waiting for macOS pairing")
+    p.add_argument("--offline", action="store_true", help="skip Bluetooth and report local database status only")
+    p.add_argument("--json", action="store_true", help="emit status as JSON")
     p = sub.add_parser("live", help="stream live heart rate")
     p.add_argument("--seconds", type=float, default=60)
+    p.add_argument("--timeout", type=float, default=20, help="Bluetooth scan timeout in seconds")
+    p.add_argument("--no-pair-wait", action="store_true", help="fail immediately instead of waiting for macOS pairing")
     p = sub.add_parser("report", help="daily sleep, HRV, resting HR, recovery and strain")
     p.add_argument("--days", type=int, default=7)
+    p.add_argument("--json", action="store_true", help="emit report as JSON")
     p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
     p.add_argument("path", help="the .zip, or the folder you unzipped it into")
+    p.add_argument("--json", action="store_true", help="emit import result as JSON")
     p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
     p.add_argument("--out", default="export")
     p.add_argument("--days", type=int, default=30)
@@ -208,18 +300,32 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("doctor", help="check Python, uv, Bluetooth, strap, database, dashboard, and optional extras")
+    p.add_argument("--scan-timeout", type=float, default=5.0, help="Bluetooth scan duration in seconds")
+    p.add_argument("--no-bluetooth", action="store_true", help="skip Bluetooth and strap checks")
+    p.add_argument("--json", action="store_true", help="emit diagnostics as JSON")
+    sub.add_parser("mcp", help="run the local MCP server over stdio (needs --extra mcp)")
     args = ap.parse_args(argv)
 
     if args.cmd == "sync":
         return asyncio.run(_sync(args))
     if args.cmd == "status":
         return asyncio.run(_status(args))
+    if args.cmd == "doctor":
+        return asyncio.run(_doctor(args))
     if args.cmd == "live":
         try:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
+    return {
+        "report": _report,
+        "export": _export,
+        "summarize": _summarize,
+        "web": _web,
+        "import": _import,
+        "mcp": _mcp,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":

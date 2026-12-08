@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from typing import Callable
 
 from bleak import BleakClient, BleakScanner
@@ -52,8 +53,12 @@ class CommandNotAllowed(ValueError):
 class StrapLink:
     """Connects, reassembles notifications into frames, and sends allow-listed commands."""
 
-    def __init__(self, scan_timeout: float = 20) -> None:
+    def __init__(self, scan_timeout: float = 20, pair_timeout: float = PAIRING_WAIT,
+                 on_pairing: Callable[[], None] | None = None, *, quiet: bool = False) -> None:
         self.scan_timeout = scan_timeout
+        self.pair_timeout = max(0.0, pair_timeout)
+        self.on_pairing = on_pairing
+        self.quiet = quiet
         self.client: BleakClient | None = None
         self.listeners: list[Callable[[bytes], None]] = []
         self.hr_listeners: list[Callable[[int, list[int]], None]] = []
@@ -63,16 +68,25 @@ class StrapLink:
         self.name: str | None = None
 
     async def __aenter__(self) -> "StrapLink":
-        dev = await BleakScanner.find_device_by_filter(
-            lambda d, adv: SERVICE in (adv.service_uuids or []) or "whoop" in (d.name or "").lower(),
-            timeout=self.scan_timeout)
+        try:
+            dev = await BleakScanner.find_device_by_filter(
+                lambda d, adv: SERVICE in (adv.service_uuids or []) or "whoop" in (d.name or "").lower(),
+                timeout=self.scan_timeout)
+        except BleakError as e:
+            raise StrapError(
+                f"Bluetooth scan failed ({e}). Enable Bluetooth and grant permission in "
+                "System Settings > Privacy & Security > Bluetooth."
+            ) from e
         if dev is None:
             raise StrapNotFound(
                 "No strap found. It only talks to one device at a time: turn off Bluetooth on your phone "
                 "(or quit the WHOOP app and NOOP), keep the strap close, and try again.")
         self.name = dev.name
-        self.client = BleakClient(dev, timeout=30)
-        await self.client.connect()
+        self.client = BleakClient(dev, timeout=min(30.0, max(10.0, self.scan_timeout)))
+        try:
+            await self.client.connect()
+        except (BleakError, asyncio.TimeoutError) as e:
+            raise StrapError(f"Could not connect to {self.name or 'strap'} ({e}). Keep it close and retry.") from e
         for uuid in FROM_STRAP:
             await self._start_notify(uuid)
         return self
@@ -82,7 +96,7 @@ class StrapLink:
         from an unpaired Mac fails and makes macOS start pairing, so keep retrying while that happens."""
         assert self.client
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + PAIRING_WAIT
+        deadline = loop.time() + self.pair_timeout
         prompted = False
         while True:
             try:
@@ -90,22 +104,22 @@ class StrapLink:
                 return
             except BleakError as e:
                 if not _is_pairing_error(e):
-                    raise
-                if loop.time() > deadline or not self.client.is_connected:
+                    raise StrapError(f"Bluetooth notification failed ({e}). Try forgetting the strap in System Settings > Bluetooth and retrying.") from e
+                if loop.time() >= deadline or not self.client.is_connected:
                     await self.__aexit__()
                     raise StrapNotPaired(
-                        "The strap only shares data with a paired device, and this Mac isn't paired with it.\n"
-                        "  - If macOS showed a pairing request, accept it and run the command again.\n"
-                        "  - If nothing appeared, the strap is probably still bonded to your phone. Turn off "
-                        "Bluetooth on the phone (forget the strap there if you no longer use the WHOOP app), "
-                        "then try again.\n"
-                        "  - Check System Settings > Bluetooth: if the strap is listed but failing, choose "
-                        "Forget This Device and retry.") from e
+                        "Strap is not paired with this Mac. Free it from your phone (turn off phone Bluetooth or "
+                        "forget it there), put it on the charger until it flashes blue, accept any macOS pairing "
+                        "prompt, and retry (or Forget This Device in System Settings > Bluetooth)."
+                    ) from e
                 self._forget_failed_notify(uuid)
                 if not prompted:
-                    print("Pairing with the strap. Accept the macOS pairing request if one appears...")
+                    if self.on_pairing is not None:
+                        self.on_pairing()
+                    elif not self.quiet:
+                        print("Pairing with the strap. Accept the macOS pairing request if one appears...", file=sys.stderr)
                     prompted = True
-                await asyncio.sleep(2)
+                await asyncio.sleep(min(2.0, max(0.0, deadline - loop.time())))
 
     async def __aexit__(self, *exc) -> None:
         if self.client and self.client.is_connected:
