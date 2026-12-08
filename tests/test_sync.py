@@ -4,10 +4,10 @@ import struct
 import pytest
 import synth
 
-from freestrap.ble import ALLOWED_COMMANDS, parse_standard_hr
-from freestrap.store import Store
-from freestrap.sync import HistorySync
-from freestrap.whoop5 import decode_frame, schema
+from offbeat.ble import ALLOWED_COMMANDS, parse_standard_hr
+from offbeat.store import Store
+from offbeat.sync import HistorySync
+from offbeat.whoop5 import decode_frame, schema
 
 
 def history_end(token: bytes, unix: int = 1_790_000_100) -> bytes:

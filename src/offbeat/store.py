@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_DB = Path(os.environ.get("FREESTRAP_DB", Path.home() / "Library" / "Application Support" / "freestrap" / "freestrap.db"))
+DEFAULT_DB = Path(os.environ.get("OFFBEAT_DB", Path.home() / "Library" / "Application Support" / "offbeat" / "offbeat.db"))
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS frames (

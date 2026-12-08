@@ -1,8 +1,8 @@
 import datetime as dt
 import json
 
-from freestrap import metrics
-from freestrap.store import Store
+from offbeat import metrics
+from offbeat.store import Store
 
 UTC = dt.timezone.utc
 
