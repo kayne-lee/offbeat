@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from ..metrics import compute_days
+from ..personal_recovery import load_recovery_model, recovery_model_stamp
 from ..store import Store
 from . import demo
 
@@ -95,7 +96,7 @@ class App:
         try:
             rng = store.time_range()
             last = store.last_sync()
-            key = (n, rng, last, store.whoop_import_stamp(), dt.date.today())
+            key = (n, rng, last, store.whoop_import_stamp(), recovery_model_stamp(store), dt.date.today())
             with self._cache_lock:
                 rows = self._cache.get(key)
             if rows is None:
@@ -132,6 +133,18 @@ class App:
             minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
                             "state": "SLEEP" if sleep else "WAKE"})
         return {"date": date, "minutes": minutes}
+
+    def recovery_model(self) -> dict:
+        if self.demo:
+            return {"demo": True, "active": False, "model": "default", "reason": "demo mode"}
+        store = Store(self.db)
+        try:
+            model = load_recovery_model(store)
+        finally:
+            store.close()
+        if model is None:
+            return {"demo": False, "active": False, "model": "default", "reason": "not calibrated yet"}
+        return {"demo": False, "model": "personal" if model.active else "default", **model.to_dict()}
 
 
 def _baseline(rows: list[dict]) -> dict:
@@ -196,6 +209,8 @@ def _handler(app: App):
                     return self._json(app.day(q["date"][0]))
                 if url.path == "/api/sync":
                     return self._json(app.sync.snapshot())
+                if url.path == "/api/recovery-model":
+                    return self._json(app.recovery_model())
             except (KeyError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
             self.send_error(404)

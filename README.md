@@ -54,6 +54,7 @@ uv run offbeat sync         # download history from the strap
 uv run offbeat report       # last 7 days in the terminal
 uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
 uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
+uv run offbeat calibrate    # tune recovery to your imported WHOOP export
 uv run offbeat live         # live heart rate
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
@@ -94,6 +95,35 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 - The export has no minute-by-minute heart rate or steps, so imported days don't have those.
 - WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in that chart
   where one source hands over to the other.
+
+### Personal recovery model
+
+The default recovery formula comes from [wearable5.0](https://github.com/LeonardSEO/wearable5.0), which fitted
+one logistic curve to one person's data. If you have imported your WHOOP export (`offbeat import`), you can refit
+that model to your own history:
+
+```bash
+uv run offbeat calibrate
+```
+
+- **How it fits:** Recovery is modeled on the same logistic scale (`100 / (1 + exp(-z))`) from three relative
+  inputs: `log(HRV / your baseline)`, `resting HR - your baseline`, and `sleep performance - your mean`. Each
+  day's baselines come only from up to 30 earlier days (no look-ahead). Fitting uses pure-Python iteratively
+  reweighted least squares (IRLS) with a ridge penalty pulling toward the wearable5.0 coefficients, so small
+  histories stay close to the default while longer histories adapt to your own sensitivity.
+- **Validation and fallback:** `calibrate` trains on the earlier ~80% of complete imported days and checks error
+  (MAE) and correlation against the default formula on the held-back last ~20%. The personal model is saved as
+  active only when you have at least 21 complete days and it beats the default on those held-back days;
+  otherwise Offbeat keeps the default formula active.
+- **Strap vs WHOOP measurements:** The strap's resting HR reads ~4.6 bpm below WHOOP's (`STRAP_RHR_OFFSET`), so
+  strap resting HR is shifted onto WHOOP's scale before scoring (and before updating the rolling baseline, which
+  avoids a step change when transitioning from an export to the strap). If you also have at least 5 nights
+  recorded by both the strap and your WHOOP export, `calibrate` estimates both the resting HR offset and the
+  HRV scale factor from that overlap; without overlapping nights, the resting HR offset uses the published
+  single-wearer value and any HRV or sleep-performance shift between WHOOP and the strap remains unverified
+  until the baseline window fills with strap nights.
+- **Tracking:** Each computed day carries a `recovery_model` field (`"personal"`, `"default"`, or `"whoop"`), and
+  `GET /api/recovery-model` exposes the fitted status and validation numbers.
 
 ## What you get
 
