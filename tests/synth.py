@@ -1,11 +1,11 @@
-"""Vendored from LeonardSEO/wearable5.0 python/whoop5/synth.py (MIT, see src/freestrap/whoop5/LICENSE).
+"""Vendored from LeonardSEO/wearable5.0 python/whoop5/synth.py (MIT, see src/offbeat/whoop5/LICENSE).
 
 Constructed (synthetic) frames for tests and golden vectors. No captured user data."""
 from __future__ import annotations
 
 import struct
 
-from freestrap.whoop5.framing import FORMAT1, SOF, crc16_modbus, crc32
+from offbeat.whoop5.framing import FORMAT1, SOF, crc16_modbus, crc32
 
 
 def wrap(body: bytes, destination: int = 0x01, source: int = 0x00) -> bytes:
