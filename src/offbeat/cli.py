@@ -5,68 +5,83 @@ import argparse
 import asyncio
 import csv
 import datetime as dt
+import sqlite3
 import sys
 import time
 from pathlib import Path
 
+from . import strap
+from .data import database_info
+from .jsonout import document, emit, timestamp
 from .metrics import compute_days
 from .store import DEFAULT_DB, Store
-
-PAGES_PER_HOUR = 245  # wearable5.0 FINDINGS: the strap writes ~245 history pages an hour
 
 
 def _fmt_time(t: int | float | None) -> str:
     return dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else "-"
 
 
+def _fail(args, code: str, message: str) -> int:
+    """One line on stderr, or the command's --json document with the error in it."""
+    if getattr(args, "json", False):
+        extra = {}
+        if args.cmd == "status":  # still say what's here when the strap can't be reached
+            try:
+                extra["database"] = database_info(args.db)
+            except sqlite3.Error:
+                pass  # an unreadable database is then the error itself
+        emit(document(args.cmd, (code, message), **extra))
+    else:
+        print(f"offbeat: {message}", file=sys.stderr)
+    return 2
+
+
 async def _sync(args) -> int:
-    from .ble import StrapError, StrapLink
-    from .sync import HistorySync
+    def on_connect(name: str | None) -> None:
+        if not args.json:
+            print(f"connected to {name}")
+
+    def progress(chunks: int, records: int, newest: int | None) -> None:
+        if not args.json:
+            print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
 
     store = Store(args.db)
     try:
-        async with StrapLink() as link:
-            print(f"connected to {link.name}")
-            await link.request(145, b"\x01")  # GET_HELLO, as the official app does first
-
-            def progress(chunks: int, records: int, newest: int | None) -> None:
-                print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
-
-            sync = HistorySync(store, link.send, progress)
-            link.listeners.append(sync.feed)
-            result = await sync.run(max_seconds=args.max_minutes * 60)
-            print()
-            state = "complete" if result.complete else "stopped early (run sync again to continue)"
-            print(f"sync {state}: {result.records} new records in {result.seconds:.0f}s")
-    except StrapError as e:
-        print(e, file=sys.stderr)
-        return 2
+        result = await strap.sync_history(store, args.max_minutes * 60, args.scan_timeout, args.pairing_timeout,
+                                          on_connect, progress)
+    except strap.error_types() as e:
+        return _fail(args, *strap.describe_error(e))
     finally:
         store.close()
+    if args.json:
+        emit(document("sync", **{**result, "newest_record": timestamp(result["newest_record"])}))
+    else:
+        print()
+        state = "complete" if result["complete"] else "stopped early (run sync again to continue)"
+        print(f"sync {state}: {result['new_records']} new records in {result['seconds']:.0f}s")
     return 0
 
 
 async def _status(args) -> int:
-    from .ble import StrapError, StrapLink
-
-    try:
-        async with StrapLink() as link:
-            print(f"strap: {link.name}")
-            hello = await link.request(145, b"\x01")
-            f = (hello or {}).get("fields") or {}
-            if f.get("battery_tenths") is not None:
-                print(f"battery: {f['battery_tenths'] / 10:.0f}%")
-            if f.get("fw_major") is not None:
-                print(f"firmware: {f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}")
-            rng = await link.request(34, b"\x00", min_len=78)
-            g = (rng or {}).get("fields") or {}
-            if g.get("pages_behind") is not None:
-                print(f"unsynced: ~{g['pages_behind'] / PAGES_PER_HOUR:.1f} hours of data on the strap")
-            if g.get("total_pages"):
-                print(f"strap memory: ~{g['total_pages'] / PAGES_PER_HOUR / 24:.0f} days")
-    except StrapError as e:
-        print(e, file=sys.stderr)
-        return 2
+    found = None
+    if not args.offline:
+        try:
+            found = await strap.read_status(args.scan_timeout, args.pairing_timeout)
+        except strap.error_types() as e:
+            return _fail(args, *strap.describe_error(e))
+    if args.json:
+        emit(document("status", strap=found, database=database_info(args.db)))
+        return 0
+    if found:
+        print(f"strap: {found['name']}")
+        if found["battery_pct"] is not None:
+            print(f"battery: {found['battery_pct']:.0f}%")
+        if found["firmware"] is not None:
+            print(f"firmware: {found['firmware']}")
+        if found["unsynced_hours"] is not None:
+            print(f"unsynced: ~{found['unsynced_hours']:.1f} hours of data on the strap")
+        if found["memory_days"]:
+            print(f"strap memory: ~{found['memory_days']} days")
     store = Store(args.db)
     last = store.last_sync()
     rng = store.time_range()
@@ -78,7 +93,6 @@ async def _status(args) -> int:
 
 
 async def _live(args) -> int:
-    from .ble import StrapError, StrapLink
     from .whoop5 import FrameError, decode_frame
 
     def on_frame(raw: bytes) -> None:
@@ -92,7 +106,7 @@ async def _live(args) -> int:
         print(f"{time.strftime('%H:%M:%S')}  {d.get('heart_rate')} bpm  rr {rr}", flush=True)
 
     try:
-        async with StrapLink() as link:
+        async with strap.connect(args.scan_timeout, args.pairing_timeout) as link:
             link.listeners.append(on_frame)
             link.hr_listeners.append(lambda hr, rr: print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {rr}", flush=True))
             if not await link.subscribe_standard_hr():
@@ -102,15 +116,17 @@ async def _live(args) -> int:
                 await asyncio.sleep(args.seconds)
             finally:
                 await link.send(3, b"\x00")
-    except StrapError as e:
-        print(e, file=sys.stderr)
-        return 2
+    except strap.error_types() as e:
+        return _fail(args, *strap.describe_error(e))
     return 0
 
 
 def _report(args) -> int:
     store = Store(args.db)
     days = compute_days(store, args.days)
+    if args.json:
+        emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
+        return 0
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
@@ -130,12 +146,17 @@ def _import(args) -> int:
     store = Store(args.db)
     try:
         result = import_export(store, args.path)
-    except (ExportError, OSError) as e:
-        print(e, file=sys.stderr)
-        return 2
+    except ExportError as e:
+        return _fail(args, "bad_export", str(e))
+    except OSError as e:
+        return _fail(args, "os_error", f"couldn't read the export: {e}")
     finally:
         store.close()
     c = result.counts
+    if args.json:
+        counts = {k: c.get(k, 0) for k in ("cycles", "sleeps", "workouts", "journal")}
+        emit(document("import", counts=counts, first_date=result.first, last_date=result.last))
+        return 0
     print(f"imported {c.get('cycles', 0)} days ({result.first} .. {result.last}), {c.get('sleeps', 0)} sleeps, "
           f"{c.get('workouts', 0)} workouts, {c.get('journal', 0)} journal answers")
     print("Days the strap has no night for now show WHOOP's own scores, and those nights seed your recovery baseline.")
@@ -182,6 +203,51 @@ def _web(args) -> int:
     return 0
 
 
+def _doctor(args) -> int:
+    from . import doctor
+
+    checks = doctor.run_checks(args.db, bluetooth=not args.no_bluetooth, connect=not args.no_connect,
+                               scan_timeout=args.scan_timeout)
+    result = doctor.report(checks)
+    if args.json:
+        emit(result)
+    else:
+        print(doctor.format_checks(checks))
+    return 0 if result["ok"] else 1
+
+
+def _mcp(args) -> int:
+    try:
+        from .mcp_server import serve
+    except ImportError as e:
+        if (e.name or "").split(".")[0] not in ("mcp", "mcp_types"):
+            raise
+        return _fail(args, "missing_extra", "the MCP server needs the optional extra: run `uv sync --extra mcp`")
+    serve(args.db)
+    return 0
+
+
+def _add_agent_arguments(sub) -> None:
+    """--json, non-interactive time limits, and the doctor and mcp commands."""
+    for name in ("sync", "status", "report", "import"):
+        sub.choices[name].add_argument("--json", action="store_true",
+                                       help="print one JSON document instead of text (see docs/json.md)")
+    for name in ("sync", "status", "live"):
+        p = sub.choices[name]
+        p.add_argument("--scan-timeout", type=float, default=strap.SCAN_TIMEOUT,
+                       help="seconds to look for the strap (default: %(default)g)")
+        p.add_argument("--pairing-timeout", type=float, default=strap.PAIRING_TIMEOUT,
+                       help="seconds to keep retrying while macOS pairs (default: %(default)g)")
+    sub.choices["status"].add_argument("--offline", action="store_true",
+                                       help="only the database; don't use Bluetooth")
+    p = sub.add_parser("doctor", help="check this Mac is ready, and how to fix what isn't (run this first)")
+    p.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    p.add_argument("--no-bluetooth", action="store_true", help="don't use Bluetooth at all (no permission dialog)")
+    p.add_argument("--no-connect", action="store_true", help="look for a strap but don't connect to it")
+    p.add_argument("--scan-timeout", type=float, default=10, help="seconds to look for a strap (default: %(default)g)")
+    sub.add_parser("mcp", help="MCP server on stdio, so an AI agent can use your data (needs --extra mcp)")
+
+
 def main(argv: list[str] | None = None) -> int:
     from .summarize import DEFAULT_MODEL
 
@@ -208,8 +274,24 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    _add_agent_arguments(sub)
     args = ap.parse_args(argv)
 
+    try:
+        return _run(args)
+    except KeyboardInterrupt:
+        return 130
+    except sqlite3.Error as e:
+        return _fail(args, "database_error", f"database {args.db}: {e}. Run `uv run offbeat doctor`.")
+    except OSError as e:
+        return _fail(args, "os_error", str(e))
+    except Exception as e:
+        if not getattr(args, "json", False):
+            raise
+        return _fail(args, "internal_error", f"{type(e).__name__}: {' '.join(str(e).split())}")
+
+
+def _run(args) -> int:
     if args.cmd == "sync":
         return asyncio.run(_sync(args))
     if args.cmd == "status":
@@ -219,7 +301,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
+    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
+            "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
 
 
 if __name__ == "__main__":
