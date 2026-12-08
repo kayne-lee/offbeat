@@ -29,6 +29,8 @@ from .jobs import LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_li
 STATIC = Path(__file__).parent / "static"
 MAX_DAYS = 400
 MAX_JSON_BODY = 64 * 1024
+API_VERSION = 2
+NOT_FOUND_API_MSG = "Endpoint not found. If you updated Offbeat, stop `offbeat web` (Ctrl-C) and start it again."
 POST_ROUTES = {
     "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
     "/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle",
@@ -83,8 +85,8 @@ class App:
     def info(self) -> dict:
         from .upload import MAX_UPLOAD
 
-        out = {"version": __version__, "demo": self.demo, "ml_available": self.summarizer.available(),
-               "max_upload": MAX_UPLOAD, "busy": self.gate.holder}
+        out = {"version": __version__, "api_version": API_VERSION, "demo": self.demo,
+               "ml_available": self.summarizer.available(), "max_upload": MAX_UPLOAD, "busy": self.gate.holder}
         if self.demo:  # nothing about the real database in demo mode
             return {**out, "db": None, "db_bytes": None, "last_sync": time.time() - 2 * 3600,
                     "last_sync_records": 48211, "range": None, "imported_days": 0}
@@ -370,6 +372,8 @@ def _handler(app: App):
                     return self._export(q)
             except (KeyError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
+            if url.path.startswith("/api/"):
+                return self._json({"error": NOT_FOUND_API_MSG, "code": "not_found"}, 404)
             self.send_error(404)
 
         def _read_json_body(self) -> dict:
@@ -443,6 +447,8 @@ def _handler(app: App):
         def do_POST(self) -> None:
             path = urlparse(self.path).path
             if path not in POST_ROUTES:
+                if path.startswith("/api/"):
+                    return self._json({"error": NOT_FOUND_API_MSG, "code": "not_found"}, 404)
                 return self.send_error(404)
             if not self._same_origin():
                 if path == "/api/import":

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  api, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type NormalsResponse,
+  api, EXPECTED_API_VERSION, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type NormalsResponse,
   type RecoveryModelInfo, type StagesResponse, type StrapSnapshot, type Summary, type SummaryJob, type SyncState,
 } from "./api";
 
@@ -201,16 +201,27 @@ export function useStoredNumber(key: string, fallback: number) {
 /** Server facts for settings and first-run checks: database, version, last sync, imported days. */
 export function useInfo(reloadKey: number) {
   const [info, setInfo] = useState<Info | null>(null);
+  const [staleServer, setStaleServer] = useState(false);
   const [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
-    api.info().then((i) => live && setInfo(i), () => {});
+    api.info().then(
+      (i) => {
+        if (!live) return;
+        setInfo(i);
+        setStaleServer((i.api_version ?? 0) < EXPECTED_API_VERSION);
+      },
+      (e: Error) => {
+        if (!live) return;
+        if (e.message.includes("404") || e.message.toLowerCase().includes("not found")) setStaleServer(true);
+      },
+    );
     return () => {
       live = false;
     };
   }, [reloadKey, n]);
   const refresh = useCallback(() => setN((x) => x + 1), []);
-  return { info, refresh };
+  return { info, staleServer, refresh };
 }
 
 /** The strap's status check (`offbeat status`), polled while it runs. */
