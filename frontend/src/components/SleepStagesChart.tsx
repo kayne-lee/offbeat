@@ -168,35 +168,23 @@ export function SleepStagesChart({ day, reloadKey, demo }: {
   const shouldFetch = !!day && (demo || day.source === "strap");
   const { stages } = useStages(shouldFetch ? day!.date : null, reloadKey);
 
-  if (!day) return null;
-
-  const hasEpochStages = !!stages?.available && stages.epochs.length > 0 && !!stages.totals_min;
+  const hasEpochStages = !!day && !!stages?.available && stages.epochs.length > 0 && !!stages.totals_min;
   const hasWhoopTotals =
+    !!day &&
     day.stages_model === "whoop" &&
     (isNum(day.wake_min) || isNum(day.light_min) || isNum(day.deep_min) || isNum(day.rem_min));
+  const showMissing = !!day && !hasEpochStages && !hasWhoopTotals && day.source === "strap" && isNum(day.asleep_h) && !!stages && !stages.available;
 
-  if (!hasEpochStages && !hasWhoopTotals) {
-    if (day.source === "strap" && isNum(day.asleep_h) && stages && !stages.available) {
-      return (
-        <div className="chart-block stages-block" ref={ref}>
-          <div className="chart-head">
-            <span className="label">Sleep stages</span>
-          </div>
-          <p className="muted small">Not enough R-R or motion data to estimate sleep stages for this night.</p>
-        </div>
-      );
-    }
-    return <div ref={ref} />;
-  }
-
-  const totals: Record<StageKey, number> = hasEpochStages
+  const totals: Record<StageKey, number> | null = hasEpochStages
     ? stages!.totals_min!
-    : {
-        wake: day.wake_min ?? 0,
-        light: day.light_min ?? 0,
-        deep: day.deep_min ?? 0,
-        rem: day.rem_min ?? 0,
-      };
+    : hasWhoopTotals
+      ? {
+          wake: day!.wake_min ?? 0,
+          light: day!.light_min ?? 0,
+          deep: day!.deep_min ?? 0,
+          rem: day!.rem_min ?? 0,
+        }
+      : null;
 
   const badge = hasEpochStages
     ? demo
@@ -207,18 +195,29 @@ export function SleepStagesChart({ day, reloadKey, demo }: {
     : "WHOOP export totals";
 
   return (
-    <div className="chart-block stages-block" ref={ref}>
-      <div className="chart-head">
-        <span className="label">Sleep stages</span>
-        <span className="legend mono" title="Estimated from heart rate and wrist motion (Walch et al. 2019); not clinical PSG">
-          {badge}
-        </span>
-      </div>
-      {hasEpochStages && width > 0 && <Hypnogram data={stages!} date={day.date} W={width} />}
-      <StageTotals totals={totals} />
-      {!hasEpochStages && hasWhoopTotals && (
-        <p className="muted small stages-note">WHOOP's export includes nightly stage totals without a 30-second hypnogram.</p>
-      )}
+    <div className={totals || showMissing ? "chart-block stages-block" : "stages-placeholder"} ref={ref}>
+      {totals ? (
+        <>
+          <div className="chart-head">
+            <span className="label">Sleep stages</span>
+            <span className="legend mono" title="Estimated from heart rate and wrist motion (Walch et al. 2019); not clinical PSG">
+              {badge}
+            </span>
+          </div>
+          {hasEpochStages && width > 0 && <Hypnogram data={stages!} date={day!.date} W={width} />}
+          <StageTotals totals={totals} />
+          {!hasEpochStages && hasWhoopTotals && (
+            <p className="muted small stages-note">WHOOP's export includes nightly stage totals without a 30-second hypnogram.</p>
+          )}
+        </>
+      ) : showMissing ? (
+        <>
+          <div className="chart-head">
+            <span className="label">Sleep stages</span>
+          </div>
+          <p className="muted small">Not enough R-R or motion data to estimate sleep stages for this night.</p>
+        </>
+      ) : null}
     </div>
   );
 }
