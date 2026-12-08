@@ -171,6 +171,31 @@ def _summarize(args) -> int:
     return 0
 
 
+def _stages(args) -> int:
+    from .sleep_stages import stages_for_date
+
+    date = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
+    store = Store(args.db)
+    try:
+        r = stages_for_date(store, date)
+    finally:
+        store.close()
+    if not r["epochs"]:
+        print(f"{date}: {r['reason']}")
+        return 1
+    print(f"{date}: {_fmt_time(r['start'])} .. {_fmt_time(r['end'])}")
+    marks = {"wake": "W", "light": "-", "deep": "_", "rem": "R"}
+    every = 10  # one character per 5 minutes: the most common stage in it
+    line = "".join(marks[max(set(c), key=c.count)] for i in range(0, len(r["epochs"]), every)
+                   if (c := [e["stage"] for e in r["epochs"][i:i + every]]))
+    print(f"  {line}\n  (W wake, - light, _ deep, R REM; one character per 5 minutes)")
+    print("  " + ", ".join(f"{k} {v:.1f} h" for k, v in r["totals_h"].items()))
+    p = r["personalisation"]
+    print(f"  personalised to your WHOOP history: {'yes' if p['used'] else 'no'} ({p['reason']})")
+    print("  Estimates from heart rate and motion; see the README for how accurate they are.")
+    return 0
+
+
 def _web(args) -> int:
     from .web import serve
 
@@ -203,6 +228,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("summarize", help="written summary of recent days from a local Hugging Face model")
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--model", default=DEFAULT_MODEL)
+    p = sub.add_parser("stages", help="estimated sleep stages (hypnogram) for one night")
+    p.add_argument("--date", help="the date you woke up, YYYY-MM-DD (default: today)")
     p = sub.add_parser("web", help="open the dashboard in your browser (served from this Mac only)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
@@ -219,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
+    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
+            "stages": _stages}[args.cmd](args)
 
 
 if __name__ == "__main__":

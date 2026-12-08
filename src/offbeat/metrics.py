@@ -144,6 +144,13 @@ class Day:
     max_hr: int | None = None
     coverage_h: float | None = None
     source: str | None = None  # "strap" (computed here) or "whoop" (from an imported WHOOP export)
+    # sleep stages within the main sleep, in hours (sleep_stages.py); stages_by says where they came from:
+    # "model" (published model), "personal" (adjusted to your WHOOP history) or "whoop" (WHOOP's own)
+    wake_h: float | None = None
+    light_h: float | None = None
+    deep_h: float | None = None
+    rem_h: float | None = None
+    stages_by: str | None = None
 
     def row(self) -> dict:
         return asdict(self)
@@ -174,6 +181,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
         return all_samples[bisect.bisect_left(times, a):bisect.bisect_left(times, b)]
 
     history: list[tuple[float, float]] = []
+    staged: list[tuple[Day, int, int, list[Sample]]] = []
     prev_strain: float | None = None
     out: list[Day] = []
     d = warmup
@@ -209,6 +217,8 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                 day.recovery = round(recovery_estimate(history, day.hrv_ms, day.sleep_perf,
                                                        day.resting_hr + STRAP_RHR_OFFSET), 0)
                 history.append((day.hrv_ms, day.sleep_perf))
+            if d >= first:
+                staged.append((day, a, b, sleep))
         if day.asleep_h is not None or day.coverage_h is not None:
             day.source = "strap"
         if day.asleep_h is None and d.isoformat() in imported:
@@ -219,4 +229,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
         if d >= first:
             out.append(day)
         d += dt.timedelta(days=1)
+    if staged:
+        from .sleep_stages import add_stages
+        add_stages(store, staged, tz, today)
     return out

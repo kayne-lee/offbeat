@@ -55,6 +55,7 @@ uv run offbeat report       # last 7 days in the terminal
 uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
 uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
 uv run offbeat live         # live heart rate
+uv run offbeat stages       # last night's estimated sleep stages (--date YYYY-MM-DD for another)
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
 ```
@@ -95,6 +96,29 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 - WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in that chart
   where one source hands over to the other.
 
+### Sleep stages
+
+Offbeat estimates wake, light, deep and REM sleep for each 30 seconds of a strap night, from heart rate and wrist
+motion. It uses the method of Walch et al. (2019, [SLEEP 42(12) zsz180](https://doi.org/10.1093/sleep/zsz180)),
+trained on the openly licensed PhysioNet dataset of Apple Watch nights scored in a sleep lab (ODC-By). It runs in
+pure Python on your Mac. If you've imported a WHOOP export, the stage balance is tuned to match your own WHOOP
+history, but only when that brings held-back nights closer to it.
+
+Tested on people it never saw (leave-one-subject-out, 30 lab nights):
+
+| | Offbeat | Always "light sleep" |
+|---|---|---|
+| Accuracy, 4 stages | 62.6 % | 57.9 % |
+| Cohen's kappa | 0.38 | 0 |
+| Deep sleep found / correct when called | 57 % / 52 % | – |
+| REM found / correct when called | 58 % / 54 % | – |
+| Awakenings during the night found | 23 % | – |
+
+Kappa around 0.38 is fair agreement: clearly better than guessing, far from a sleep lab. Per-night stage
+totals are typically off by about half an hour per stage. The model has not been checked against a sleep lab on
+the strap itself. Method, confusion matrices, licence notes and limits are in
+[docs/sleep-stages.md](docs/sleep-stages.md). The per-epoch hypnogram is served at `/api/stages?date=`.
+
 ## What you get
 
 | Metric | How it is computed |
@@ -107,6 +131,7 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 | Recovery | HRV against your own baseline, sleep performance and resting HR (wearable5.0's model). Needs about a week of nights, or an imported export |
 | Strain | Exponentially weighted minutes above 94 bpm (wearable5.0's model). Reads low on weight-training days |
 | Steps, max HR | From the per-second records |
+| Sleep stages (wake, light, deep, REM) | Walch et al. (2019) features and a small logistic model + HMM, trained on open PhysioNet data ([details](docs/sleep-stages.md)) |
 
 WHOOP computes its official scores on its servers, so nobody outside WHOOP has the exact formulas. The
 [wearable5.0](https://github.com/LeonardSEO/wearable5.0) project fitted these against WHOOP's own numbers for one
@@ -176,3 +201,8 @@ The landing page deploys to Vercel automatically when `main` changes (the Vercel
 MIT, see [LICENSE](LICENSE). The vendored decoder keeps its own MIT license
 ([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)). The bundled DM Sans and Google Sans Code fonts are
 under the SIL Open Font License ([frontend/public/fonts/](frontend/public/fonts)).
+
+The sleep-stage model ([src/offbeat/sleep_stages_model.json](src/offbeat/sleep_stages_model.json)) contains
+information from the PhysioNet sleep-accel database ("Motion and heart rate from a wrist-worn wearable and labeled
+sleep from polysomnography", Walch 2019, <https://doi.org/10.13026/hmhs-py35>), which is made available under the
+[ODC Attribution License](https://opendatacommons.org/licenses/by/1-0/).

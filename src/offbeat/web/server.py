@@ -133,6 +133,19 @@ class App:
                             "state": "SLEEP" if sleep else "WAKE"})
         return {"date": date, "minutes": minutes}
 
+    def stages(self, date: str) -> dict:
+        """Per-epoch sleep stages of the date's main strap sleep (see sleep_stages.py)."""
+        d = dt.date.fromisoformat(date)
+        if self.demo:
+            return demo.stages(date)
+        from ..sleep_stages import stages_for_date
+
+        store = Store(self.db)
+        try:
+            return stages_for_date(store, d)
+        finally:
+            store.close()
+
 
 def _baseline(rows: list[dict]) -> dict:
     out = {}
@@ -196,6 +209,8 @@ def _handler(app: App):
                     return self._json(app.day(q["date"][0]))
                 if url.path == "/api/sync":
                     return self._json(app.sync.snapshot())
+                if url.path == "/api/stages":
+                    return self._json(app.stages(q["date"][0]))
             except (KeyError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
             self.send_error(404)

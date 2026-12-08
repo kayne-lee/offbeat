@@ -65,6 +65,7 @@ class Sample:
     spo2: int | None
     state: str | None
     steps: int | None
+    accel: float | None = None  # dynamic acceleration (g), the strap's motion signal
 
 
 class Store:
@@ -106,10 +107,10 @@ class Store:
 
     def samples(self, start: int, end: int) -> list[Sample]:
         rows = self.db.execute(
-            "SELECT unix_s, heart_rate, rr_ms, skin_temp_c, spo2_percent, band_state, steps FROM biometrics "
+            "SELECT unix_s, heart_rate, rr_ms, skin_temp_c, spo2_percent, band_state, steps, dyn_accel_g FROM biometrics "
             "WHERE unix_s >= ? AND unix_s < ? ORDER BY unix_s, record_index", (start, end))
-        return [Sample(t, hr, tuple(json.loads(rr or "[]")), skin, spo2, state, steps)
-                for t, hr, rr, skin, spo2, state, steps in rows]
+        return [Sample(t, hr, tuple(json.loads(rr or "[]")), skin, spo2, state, steps, accel)
+                for t, hr, rr, skin, spo2, state, steps, accel in rows]
 
     def time_range(self) -> tuple[int, int] | None:
         lo, hi = self.db.execute("SELECT MIN(unix_s), MAX(unix_s) FROM biometrics").fetchone()

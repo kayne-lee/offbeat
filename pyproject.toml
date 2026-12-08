@@ -10,6 +10,8 @@ dependencies = ["bleak>=0.22"]
 
 [project.optional-dependencies]
 ml = ["transformers>=4.45", "torch>=2.3", "accelerate>=0.34"]
+# only for tools/train_sleep_stages.py; the app runs the trained model in pure Python
+train = ["numpy>=1.26", "scikit-learn>=1.4"]
 
 [project.scripts]
 offbeat = "offbeat.cli:main"

@@ -64,3 +64,44 @@ def minutes(date: str) -> list[dict]:
         hr += (target - hr) * 0.25 + r.gauss(0, 1.6)
         out.append({"t": int(t.timestamp()), "hr": round(hr), "state": "SLEEP" if asleep else "WAKE"})
     return out
+
+
+def _sleep_window(d: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    day = days(1, d)[0]
+    sh, sm = map(int, day.sleep_start.split(":"))
+    eh, em = map(int, day.sleep_end.split(":"))
+    return (dt.datetime.combine(d - dt.timedelta(days=1) if sh >= 12 else d, dt.time(sh, sm)),
+            dt.datetime.combine(d, dt.time(eh, em)))
+
+
+def stages(date: str) -> dict:
+    """A made-up hypnogram in the shape of /api/stages: 90-minute cycles, deep sleep early, REM late."""
+    from ..sleep_stages import EPOCH_S, STAGES
+
+    d = dt.date.fromisoformat(date)
+    a, b = _sleep_window(d)
+    r = random.Random(d.toordinal() * 13)
+    epochs, wake_left = [], 0
+    for i in range(int((b - a).total_seconds()) // EPOCH_S):
+        minutes = i * EPOCH_S / 60
+        cycle, phase = divmod(minutes, 90)
+        deep, rem = max(0.0, 0.45 - 0.12 * cycle), min(0.45, 0.1 + 0.08 * cycle)
+        if wake_left == 0 and r.random() < 0.006:
+            wake_left = r.randint(1, 8)
+        if wake_left:
+            wake_left -= 1
+            stage = "wake"
+        elif minutes < 10 or phase / 90 < 0.15:
+            stage = "light"
+        elif phase / 90 < 0.15 + deep:
+            stage = "deep"
+        elif phase / 90 > 1 - rem:
+            stage = "rem"
+        else:
+            stage = "light"
+        epochs.append({"t": int(a.timestamp()) + i * EPOCH_S, "stage": stage,
+                       "p": [1.0 if s == stage else 0.0 for s in STAGES]})
+    totals = {s: round(sum(1 for e in epochs if e["stage"] == s) * EPOCH_S / 3600, 2) for s in STAGES}
+    return {"date": date, "epoch_s": EPOCH_S, "stages": list(STAGES), "start": int(a.timestamp()),
+            "end": int(b.timestamp()), "epochs": epochs, "totals_h": totals, "reason": None,
+            "model": {"name": "demo", "version": 0, "personalised": False}}

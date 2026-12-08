@@ -1,0 +1,369 @@
+{
+ "name": "walch2019-ranked-logistic",
+ "version": 1,
+ "variant": "logistic+hmm(prior_weight=0.5)",
+ "stages": [
+  "wake",
+  "light",
+  "deep",
+  "rem"
+ ],
+ "features": [
+  "hr_rank",
+  "hr_z",
+  "hr_slow_rank",
+  "hr_var_rank",
+  "hr_var_z",
+  "motion_rank",
+  "motion_smooth",
+  "motion_window",
+  "since_move",
+  "until_move",
+  "hours",
+  "night_frac",
+  "night_frac2"
+ ],
+ "epoch_s": 30,
+ "mean": [
+  0.49873324936533264,
+  0.05970275889618172,
+  0.4988767917225656,
+  0.4980738907405599,
+  0.04690277809256431,
+  0.49708116286269133,
+  0.49667025603267223,
+  0.8456502670121514,
+  0.46212250241682257,
+  0.46534932456369255,
+  0.4669745018741364,
+  0.503112733000237,
+  0.33535922806096374
+ ],
+ "scale": [
+  0.28860535466449744,
+  0.44786741885217835,
+  0.2887084376173497,
+  0.28877166451300446,
+  0.7887121640225336,
+  0.2877798378376037,
+  0.2875513689686194,
+  0.2147758755150609,
+  0.2713352098040391,
+  0.27402580857803327,
+  0.28049465453421724,
+  0.2867696043063002,
+  0.29770944337364114
+ ],
+ "coef": [
+  [
+   -0.07419284467289544,
+   0.24962510358317416,
+   -0.25090614869656996,
+   0.10667413790460865,
+   0.3123746413863085,
+   -0.10467256767722703,
+   0.25888421536179096,
+   0.6349642286815437,
+   -0.8178100504189766,
+   -0.038659522905248205,
+   0.08352181518226175,
+   -2.277304258909334,
+   2.157419968844272
+  ],
+  [
+   -0.46245827815173673,
+   0.11191354702905039,
+   -0.12286139626452018,
+   -0.27936318593213255,
+   0.16524277165969287,
+   -0.11900196847145326,
+   0.014921202191431062,
+   -0.22585581207804858,
+   -0.1440984856463576,
+   0.2119033084699829,
+   0.33675060960776576,
+   -0.016860452225413356,
+   -0.23232747547716315
+  ],
+  [
+   0.44041983839564375,
+   -0.26026596571312843,
+   -0.25455305596917305,
+   -0.48182316476526754,
+   -0.2085197283462069,
+   0.15482968787132143,
+   0.09587386795353944,
+   -0.3823714326761385,
+   0.904739274771546,
+   -0.16667820865292332,
+   -1.0477669905002776,
+   0.8759283135170237,
+   -0.848981521939865
+  ],
+  [
+   0.09623128442903192,
+   -0.1012726848990941,
+   0.6283206009302351,
+   0.6545122127928027,
+   -0.2690976846997804,
+   0.06884484827740239,
+   -0.369679285506731,
+   -0.026736983927382486,
+   0.05716926129384964,
+   -0.006565576911868688,
+   0.6274945657103028,
+   1.4182363976177343,
+   -1.0761109714272004
+  ]
+ ],
+ "intercept": [
+  -1.6443847543347057,
+  1.8704793315287114,
+  -0.6049496961482208,
+  0.3788551189546595
+ ],
+ "class_prior": [
+  0.06869204971394752,
+  0.5676070230814756,
+  0.14014598540145987,
+  0.223554941803117
+ ],
+ "hmm": {
+  "start": [
+   0.06869204971394752,
+   0.5676070230814756,
+   0.14014598540145987,
+   0.223554941803117
+  ],
+  "transitions": [
+   [
+    0.7339660626977279,
+    0.2459016393442623,
+    0.0005752085130859936,
+    0.019557089444923785
+   ],
+   [
+    0.023169246825534874,
+    0.9499739085058271,
+    0.01144546877717864,
+    0.015411375891459383
+   ],
+   [
+    0.012802476083286439,
+    0.033905458638154196,
+    0.9531513787281936,
+    0.00014068655036578504
+   ],
+   [
+    0.012829587683595824,
+    0.02981773137497788,
+    8.847991505928154e-05,
+    0.957264201026367
+   ]
+  ],
+  "prior_weight": 0.5
+ },
+ "training": {
+  "method": "Walch O, Huang Y, Forger D, Goldstein C. Sleep stage prediction with raw acceleration and photoplethysmography heart rate data derived from a consumer wearable device. SLEEP 2019;42(12):zsz180. https://doi.org/10.1093/sleep/zsz180",
+  "dataset": "Walch O. Motion and heart rate from a wrist-worn wearable and labeled sleep from polysomnography (version 1.0.0). PhysioNet, 2019. https://doi.org/10.13026/hmhs-py35",
+  "licence": "Open Data Commons Attribution License v1.0 (https://opendatacommons.org/licenses/by/1-0/)",
+  "attribution": "Contains information from the PhysioNet sleep-accel database, which is made available under the ODC Attribution License.",
+  "subjects": 30,
+  "C": 1.0,
+  "cross_validation": "leave-one-subject-out"
+ },
+ "evaluation": {
+  "sleep_view": {
+   "epochs": 24862,
+   "nights": 30,
+   "accuracy": 0.626,
+   "kappa": 0.376,
+   "kappa_per_night_mean": 0.365,
+   "kappa_per_night_sd": 0.141,
+   "recall": {
+    "wake": 0.235,
+    "light": 0.693,
+    "deep": 0.574,
+    "rem": 0.577
+   },
+   "precision": {
+    "wake": 0.262,
+    "light": 0.722,
+    "deep": 0.521,
+    "rem": 0.544
+   },
+   "confusion": [
+    [
+     296,
+     522,
+     12,
+     428
+    ],
+    [
+     548,
+     9965,
+     1696,
+     2177
+    ],
+    [
+     46,
+     1331,
+     2040,
+     135
+    ],
+    [
+     238,
+     1991,
+     166,
+     3271
+    ]
+   ],
+   "wake_sleep_accuracy": 0.928,
+   "wake_sleep_kappa": 0.21,
+   "wake_nrem_rem_kappa": 0.412,
+   "minutes_abs_error_per_night": {
+    "wake": 17.6,
+    "light": 37.5,
+    "deep": 29.7,
+    "rem": 32.9
+   },
+   "true_share": {
+    "wake": 0.051,
+    "light": 0.579,
+    "deep": 0.143,
+    "rem": 0.228
+   },
+   "predicted_share": {
+    "wake": 0.045,
+    "light": 0.555,
+    "deep": 0.157,
+    "rem": 0.242
+   },
+   "majority_class": "light",
+   "majority_accuracy": 0.579
+  },
+  "full_night": {
+   "epochs": 25828,
+   "nights": 30,
+   "accuracy": 0.637,
+   "kappa": 0.406,
+   "kappa_per_night_mean": 0.392,
+   "kappa_per_night_sd": 0.147,
+   "recall": {
+    "wake": 0.359,
+    "light": 0.711,
+    "deep": 0.565,
+    "rem": 0.602
+   },
+   "precision": {
+    "wake": 0.614,
+    "light": 0.712,
+    "deep": 0.534,
+    "rem": 0.534
+   },
+   "confusion": [
+    [
+     798,
+     819,
+     51,
+     556
+    ],
+    [
+     351,
+     10233,
+     1531,
+     2271
+    ],
+    [
+     25,
+     1370,
+     2008,
+     149
+    ],
+    [
+     126,
+     1958,
+     171,
+     3411
+    ]
+   ],
+   "wake_sleep_accuracy": 0.925,
+   "wake_sleep_kappa": 0.416,
+   "wake_nrem_rem_kappa": 0.447,
+   "minutes_abs_error_per_night": {
+    "wake": 21.8,
+    "light": 35.8,
+    "deep": 29.9,
+    "rem": 33.9
+   },
+   "true_share": {
+    "wake": 0.086,
+    "light": 0.557,
+    "deep": 0.138,
+    "rem": 0.219
+   },
+   "predicted_share": {
+    "wake": 0.05,
+    "light": 0.557,
+    "deep": 0.146,
+    "rem": 0.247
+   },
+   "majority_class": "light",
+   "majority_accuracy": 0.557
+  },
+  "feature_ablation": {
+   "motion": {
+    "kappa": 0.149,
+    "accuracy": 0.575
+   },
+   "heart rate": {
+    "kappa": 0.298,
+    "accuracy": 0.608
+   },
+   "time": {
+    "kappa": 0.103,
+    "accuracy": 0.536
+   },
+   "motion + heart rate": {
+    "kappa": 0.335,
+    "accuracy": 0.618
+   },
+   "all": {
+    "kappa": 0.376,
+    "accuracy": 0.626
+   }
+  },
+  "variants": {
+   "logistic": {
+    "kappa_sleep_view": 0.341,
+    "kappa_full_night": 0.365,
+    "accuracy_sleep_view": 0.642
+   },
+   "logistic+hmm(prior_weight=0.0)": {
+    "kappa_sleep_view": 0.314,
+    "kappa_full_night": 0.331,
+    "accuracy_sleep_view": 0.65
+   },
+   "logistic+hmm(prior_weight=0.25)": {
+    "kappa_sleep_view": 0.363,
+    "kappa_full_night": 0.392,
+    "accuracy_sleep_view": 0.648
+   },
+   "logistic+hmm(prior_weight=0.5)": {
+    "kappa_sleep_view": 0.376,
+    "kappa_full_night": 0.406,
+    "accuracy_sleep_view": 0.626
+   },
+   "logistic+hmm(prior_weight=0.75)": {
+    "kappa_sleep_view": 0.367,
+    "kappa_full_night": 0.403,
+    "accuracy_sleep_view": 0.589
+   },
+   "logistic+hmm(prior_weight=1.0)": {
+    "kappa_sleep_view": 0.347,
+    "kappa_full_night": 0.385,
+    "accuracy_sleep_view": 0.545
+   }
+  }
+ }
+}

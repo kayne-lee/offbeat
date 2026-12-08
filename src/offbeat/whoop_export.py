@@ -118,7 +118,18 @@ def cycle_to_day(row: dict[str, str]):
         strain=_num(row.get("Day Strain")),
         max_hr=_int(row.get("Max HR (bpm)")),
         source="whoop",
+        **_stages(row),
     )
+
+
+def _stages(row: dict[str, str]) -> dict:
+    """WHOOP's own stage totals for the night, in hours, when the export has them."""
+    cols = {"wake_h": "Awake duration (min)", "light_h": "Light sleep duration (min)",
+            "deep_h": "Deep (SWS) duration (min)", "rem_h": "REM duration (min)"}
+    vals = {k: _num(row.get(c)) for k, c in cols.items()}
+    if any(v is None for v in vals.values()):
+        return {}
+    return {**{k: round(v / 60, 2) for k, v in vals.items()}, "stages_by": "whoop"}
 
 
 def whoop_days(store) -> dict[str, "Day"]:  # noqa: F821
