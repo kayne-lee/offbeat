@@ -1,6 +1,6 @@
 # offbeat
 
-**Website:** [kayne-lee.github.io/offbeat](https://kayne-lee.github.io/offbeat/)
+**Website:** [offbeat-teal.vercel.app](https://offbeat-teal.vercel.app/)
 
 Keep using your **WHOOP 5.0 / MG** strap after the membership ends. offbeat syncs the strap to your Mac over
 Bluetooth, stores everything in a local SQLite database, and works out sleep, HRV, resting heart rate, recovery
@@ -130,3 +130,5 @@ npm run build                            # refresh src/offbeat/web/static/ befor
 
 MIT, see [LICENSE](LICENSE). The vendored decoder keeps its own MIT license
 ([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)).
+
+The landing page in [`site/`](site) is plain static HTML, deployed to Vercel with `cd site && vercel deploy --prod`.
