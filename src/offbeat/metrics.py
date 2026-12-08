@@ -164,11 +164,13 @@ def main_sleep_samples(window: list[Sample], d: dt.date, tz) -> tuple[int, int, 
 
 
 def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
-                 imported: dict[str, Day] | None = None) -> list[Day]:
+                 imported: dict[str, Day] | None = None, lead: int = 0) -> list[Day]:
     """Metrics for the last `days` days, with up to 30 earlier days used as the recovery baseline.
 
     Days the strap has no night for are filled from an imported WHOOP export (WHOOP's own scores), when there is
-    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night."""
+    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night.
+
+    `lead` (at most 30) also returns that many days before the first one, for baselines, without changing any score."""
     from .personal_recovery import load_recovery_model
     from .whoop_export import whoop_days
 
@@ -252,7 +254,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                 if day.resting_hr and day.hrv_ms > 0 and day.resting_hr > 0:
                     personal_history.append((day.hrv_ms, day.sleep_perf, day.resting_hr))
         prev_strain = day.strain
-        if d >= first:
+        if d >= first - dt.timedelta(days=lead):
             out.append(day)
         d += dt.timedelta(days=1)
     return out
