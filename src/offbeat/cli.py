@@ -10,6 +10,7 @@ import sys
 import time
 from pathlib import Path
 
+from .baselines import WINDOW_DAYS, assess, marker, report_notes, respiratory_rates
 from .metrics import compute_days
 from .store import DEFAULT_DB, Store
 
@@ -111,17 +112,21 @@ async def _live(args) -> int:
 
 def _report(args) -> int:
     store = Store(args.db)
-    days = compute_days(store, args.days)
+    history = compute_days(store, args.days, lead=WINDOW_DAYS)
+    days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
     heads = ["date", "sleep", "wake", "slept", "sleep%", "HRV", "RHR", "recov", "strain", "steps", "skin°C", "SpO2", "from"]
     print("  ".join(h.rjust(w) for h, (_, w) in zip(heads, cols)))
-    for d in days:
+    for d, normal in zip(days, normals):
         row = d.row()
-        print("  ".join(("-" if row[c] is None else str(row[c])).rjust(w) for c, w in cols))
+        # the character after each value is a space, or an arrow when it is unusual for you
+        line = " ".join(("-" if row[c] is None else str(row[c])).rjust(w) + marker(normal, c) for c, w in cols)
+        print((line + (" !" if normal["flags"] else "")).rstrip())
     print("\nfrom: strap = estimated on this Mac; whoop = WHOOP's own score, from your imported export.")
     print("Recovery needs about a week of nights to settle (imported nights count toward it).")
+    print("\n".join(report_notes(normals, tuple(c for c, _ in cols))))
     return 0
 
 

@@ -125,6 +125,49 @@ uv run offbeat calibrate
 - **Tracking:** Each computed day carries a `recovery_model` field (`"personal"`, `"default"`, or `"whoop"`), and
   `GET /api/recovery-model` exposes the fitted status and validation numbers.
 
+## Your normal
+
+`offbeat report` marks values that are unusual **for you**. These are observations about your own data, not a
+medical diagnosis, and nothing here has been checked against records of real illness.
+
+```
+      date  sleep   wake  slept  sleep%     HRV    RHR  recov  strain   steps  skin°C   SpO2    from
+2026-12-06  23:27  06:42   6.68     84    54.2   54.9     61     7.3    6247   33.98     96   strap
+2026-12-07  02:40↑ 05:17   6.02     71    46.6   62.0↑    26     9.0    6917   34.99↑    97   strap  !
+```
+
+(Illustrative numbers.) `↑` and `↓` mean higher or lower than your normal (for sleep start, later or earlier).
+`!` marks a **body strain** day, explained under the table.
+
+**How it works**
+
+- Your normal for a metric is the **median of the previous 28 days**. The day being judged, and anything after
+  it, is never included. Nothing is marked until 14 of those days have a value.
+- The usual spread around it is the **MAD** (median absolute deviation, times 1.4826), which a few odd nights
+  barely move ([Leys et al. 2013](https://doi.org/10.1016/j.jesp.2013.03.013)). Each metric has a minimum spread,
+  so a very steady stretch doesn't turn a tiny change into an alarm.
+- A value is **unusual** when it is at least 2 spreads from your normal. Even purely random noise gets about
+  1 value in 13 marked (measured on synthetic data), so one arrow on its own means little.
+- Metrics: HRV (compared on a log scale), resting heart rate, skin temperature, SpO₂, sleep duration, sleep start
+  (around the clock, so 23:50 and 00:10 are 20 minutes apart), strain, steps, and respiratory rate (imported
+  days only). Strain and steps are skipped for today and for strap days with under 18 hours of data.
+- **Strap and WHOOP days are never mixed.** A day is compared only with earlier days from the same source,
+  because the two measure differently (WHOOP's resting heart rate reads about 4–5 bpm higher). So after you
+  switch from an imported history to the strap, markers start again once the strap has 14 days.
+
+**Body strain** means that on the same night your skin temperature was raised and, with it, your resting heart
+rate was raised or your HRV lowered (each by at least 1.5 spreads). Wearable studies of infection report these
+changes: heart rate up and HRV down ([Natarajan et al. 2020](https://doi.org/10.1038/s41746-020-00363-7)),
+resting heart rate up before symptoms ([Mishra et al. 2020](https://doi.org/10.1038/s41551-020-00640-6)),
+skin temperature up with fever ([Smarr et al. 2020](https://doi.org/10.1038/s41598-020-78355-6)), and better
+detection when temperature is included ([Mason et al. 2022](https://doi.org/10.1038/s41598-022-07314-0)). Alcohol,
+stress and travel can set off the same kind of alert
+([Alavi et al. 2022](https://doi.org/10.1038/s41591-021-01593-2)). The thresholds are Offbeat's own simple
+choices, not those studies' algorithms.
+
+The same numbers are served as JSON by `offbeat web` at `/api/normals?days=14` (value, baseline, difference, z
+score and flags for each day). The dashboard doesn't show them yet.
+
 ## What you get
 
 | Metric | How it is computed |
