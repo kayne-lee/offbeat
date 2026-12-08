@@ -118,6 +118,7 @@ def cycle_to_day(row: dict[str, str]):
         strain=_num(row.get("Day Strain")),
         max_hr=_int(row.get("Max HR (bpm)")),
         source="whoop",
+        recovery_model="whoop" if _num(row.get("Recovery score %")) is not None else None,
     )
 
 

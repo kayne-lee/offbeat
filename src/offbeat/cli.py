@@ -139,6 +139,7 @@ def _import(args) -> int:
     print(f"imported {c.get('cycles', 0)} days ({result.first} .. {result.last}), {c.get('sleeps', 0)} sleeps, "
           f"{c.get('workouts', 0)} workouts, {c.get('journal', 0)} journal answers")
     print("Days the strap has no night for now show WHOOP's own scores, and those nights seed your recovery baseline.")
+    print("Run `offbeat calibrate` to fit recovery to your own history.")
     return 0
 
 
@@ -168,6 +169,24 @@ def _summarize(args) -> int:
     store = Store(args.db)
     days = compute_days(store, args.days)
     print(summarize(days, model=args.model))
+    return 0
+
+
+def _calibrate(args) -> int:
+    from . import personal_recovery as pr
+
+    store = Store(args.db)
+    try:
+        model = pr.calibrate(store)
+        if not args.dry_run:
+            pr.save(store, model)
+    finally:
+        store.close()
+    print(pr.report(model))
+    if args.dry_run:
+        print("dry run: nothing saved")
+    elif model.active:
+        print("Recovery for strap nights now uses your personal model. Run calibrate again after a new import.")
     return 0
 
 
@@ -203,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("summarize", help="written summary of recent days from a local Hugging Face model")
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--model", default=DEFAULT_MODEL)
+    p = sub.add_parser("calibrate", help="fit recovery to your imported WHOOP history; used only if it beats the default")
+    p.add_argument("--dry-run", action="store_true", help="fit and report without saving the model")
     p = sub.add_parser("web", help="open the dashboard in your browser (served from this Mac only)")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
@@ -219,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import}[args.cmd](args)
+    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
+            "calibrate": _calibrate}[args.cmd](args)
 
 
 if __name__ == "__main__":

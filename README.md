@@ -54,6 +54,7 @@ uv run offbeat sync         # download history from the strap
 uv run offbeat report       # last 7 days in the terminal
 uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
 uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
+uv run offbeat calibrate    # fit recovery to your own WHOOP history (after an import)
 uv run offbeat live         # live heart rate
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
@@ -95,6 +96,34 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 - WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in that chart
   where one source hands over to the other.
 
+### Recovery fitted to you
+
+Out of the box, recovery uses one fixed formula that [wearable5.0](https://github.com/LeonardSEO/wearable5.0)
+fitted on one person. If you have imported a WHOOP export, `offbeat calibrate` fits that formula to you instead,
+using WHOOP's own recovery score for each of your days as the answer to aim for.
+
+- **What it looks at.** The same three things as the default: your HRV compared with your recent HRV, how your
+  sleep performance compares with your recent average, and your resting heart rate compared with your recent
+  resting heart rate. "Recent" means the 30 nights *before* the day being scored, never that day or later ones.
+- **How it learns.** It starts from the default formula's weights and moves them towards what fits your history.
+  With a few weeks of data it stays close to the default; with months of data it is mostly your own. How far it
+  is allowed to move is itself chosen on your data.
+- **When it is used.** It learns from your earlier days (about 80 %) and is scored on your most recent days
+  (about 20 %), which it never saw. Only if it is closer to WHOOP's scores there than the default formula is it
+  switched on. With fewer than 40 days it is not used at all. Either way, `calibrate` prints the days used, the
+  mean error of both on those recent days, and which one is active.
+- **Where it applies.** Recovery for nights the strap records. Imported days keep WHOOP's own score. Each day's
+  `recovery_model` says which produced it: `default`, `personal` or `whoop`.
+- **Strap vs WHOOP readings.** The model learns from WHOOP's measurements but is then fed the strap's. The strap's
+  resting heart rate reads about 4–5 bpm lower, and its HRV may differ too. Once there are at least 5 nights in
+  both your export and your strap data, `calibrate` measures both differences and corrects for them; until then
+  it assumes 4.6 bpm and no HRV difference, and says so. Because everything is compared with your recent nights,
+  a steady difference mostly cancels out after a few weeks on the strap, but the first weeks after switching
+  are the least certain.
+
+Run `offbeat calibrate` again after each new import. `--dry-run` shows the report without changing anything.
+The fitted model is stored in your database (`recovery_model` table) and shown at `/api/recovery-model`.
+
 ## What you get
 
 | Metric | How it is computed |
@@ -104,7 +133,7 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 | Resting HR | Lowest 5-minute mean heart rate during sleep |
 | Skin temperature, SpO₂ | Medians during sleep (SpO₂ is experimental) |
 | Sleep need, sleep performance | 8 h baseline plus strain-driven need; performance formula from wearable5.0 |
-| Recovery | HRV against your own baseline, sleep performance and resting HR (wearable5.0's model). Needs about a week of nights, or an imported export |
+| Recovery | HRV against your own baseline, sleep performance and resting HR (wearable5.0's model, or [fitted to you](#recovery-fitted-to-you)). Needs about a week of nights, or an imported export |
 | Strain | Exponentially weighted minutes above 94 bpm (wearable5.0's model). Reads low on weight-training days |
 | Steps, max HR | From the per-second records |
 

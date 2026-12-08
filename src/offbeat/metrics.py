@@ -144,6 +144,7 @@ class Day:
     max_hr: int | None = None
     coverage_h: float | None = None
     source: str | None = None  # "strap" (computed here) or "whoop" (from an imported WHOOP export)
+    recovery_model: str | None = None  # "default" (wearable5.0 formula), "personal" (offbeat calibrate) or "whoop"
 
     def row(self) -> dict:
         return asdict(self)
@@ -153,15 +154,24 @@ def _ts(day: dt.date, hour: int, tz) -> int:
     return int(dt.datetime.combine(day, dt.time(hour), tz).timestamp())
 
 
+_STORED = object()
+
+
 def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
-                 imported: dict[str, Day] | None = None) -> list[Day]:
+                 imported: dict[str, Day] | None = None, model=_STORED) -> list[Day]:
     """Metrics for the last `days` days, with up to 30 earlier days used as the recovery baseline.
 
     Days the strap has no night for are filled from an imported WHOOP export (WHOOP's own scores), when there is
-    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night."""
+    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night.
+
+    Recovery uses the personal model from `offbeat calibrate` when one is stored and active (pass `model` to
+    override: a PersonalRecoveryModel, or None for the default formula)."""
+    from .personal_recovery import active_model
     from .whoop_export import whoop_days
 
     imported = whoop_days(store) if imported is None else imported
+    model = active_model(store) if model is _STORED else model
+    nights: list[tuple[float, float, float]] = []  # (HRV, sleep %, RHR) on WHOOP's scale, for the personal model
     tz = tz or dt.datetime.now().astimezone().tzinfo
     today = today or dt.datetime.now(tz).date()
     first = today - dt.timedelta(days=days - 1)
@@ -208,13 +218,21 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             if day.hrv_ms and day.resting_hr and day.sleep_perf is not None:
                 day.recovery = round(recovery_estimate(history, day.hrv_ms, day.sleep_perf,
                                                        day.resting_hr + STRAP_RHR_OFFSET), 0)
+                day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
+                if model:
+                    night = model.strap_night(day.hrv_ms, day.sleep_perf, day.resting_hr)
+                    day.recovery = round(model.predict(nights, night), 0)
+                    day.recovery_model = "personal"
+                    nights.append(night)
         if day.asleep_h is not None or day.coverage_h is not None:
             day.source = "strap"
         if day.asleep_h is None and d.isoformat() in imported:
             day = replace(imported[d.isoformat()])
             if day.hrv_ms and day.sleep_perf is not None:
                 history.append((day.hrv_ms, day.sleep_perf))
+                if model and day.resting_hr:
+                    nights.append((day.hrv_ms, day.sleep_perf, day.resting_hr))
         prev_strain = day.strain
         if d >= first:
             out.append(day)
