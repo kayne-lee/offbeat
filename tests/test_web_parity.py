@@ -454,6 +454,30 @@ def test_summary_with_no_data(server):
 def test_info(server):
     base, app = server()
     info = call(base + "/api/info")[1]
-    assert info["version"] and info["db"] == app.db and info["db_bytes"] > 0 and info["last_sync"] is None
+    assert info["version"] and info["api_version"] >= 2 and info["db"] == app.db and info["db_bytes"] > 0 and info["last_sync"] is None
     demo, _ = server(demo=True)
     assert call(demo + "/api/info")[1]["db"] is None
+
+
+def test_api_404_returns_json(server):
+    base, _ = server(demo=True)
+    status, body = call(base + "/api/does-not-exist")
+    assert status == 404 and body["code"] == "not_found" and "offbeat web" in body["error"]
+    status, body = call(base + "/api/does-not-exist", "POST", {})
+    assert status == 404 and body["code"] == "not_found" and "offbeat web" in body["error"]
+
+
+def test_all_frontend_api_routes_exist_in_server():
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    server_src = (root / "src" / "offbeat" / "web" / "server.py").read_text()
+    frontend_files = list((root / "frontend" / "src").rglob("*.ts")) + list((root / "frontend" / "src").rglob("*.tsx"))
+    routes = set()
+    for p in frontend_files:
+        for m in re.findall(r"""["'`](/api/[a-zA-Z0-9_/-]+)""", p.read_text()):
+            routes.add(m)
+    assert routes, "expected frontend to reference /api/ routes"
+    missing = sorted(r for r in routes if f'"{r}"' not in server_src)
+    assert not missing, f"Frontend references API routes missing from server.py: {missing}"
