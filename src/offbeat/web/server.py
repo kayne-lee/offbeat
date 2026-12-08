@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
 from ..metrics import compute_days
 from ..store import Store
 from . import demo
@@ -84,6 +85,28 @@ class App:
         self.sync = SyncJob(db)
         self._cache: dict = {}
         self._cache_lock = threading.Lock()
+        self._normals: tuple | None = None  # (key, days) of the last /api/normals
+
+    def normals(self, n: int) -> dict:
+        n = max(1, min(MAX_DAYS, n))
+        if self.demo:
+            return payload(assess(demo.days(n + WINDOW_DAYS))[-n:], demo=True)
+        store = Store(self.db)
+        try:
+            key = (n, store.time_range(), store.last_sync(), store.whoop_import_stamp(), dt.date.today())
+            with self._cache_lock:
+                cached = self._normals
+            if cached and cached[0] == key:
+                return payload(cached[1])
+            history = compute_days(store, n, lead=WINDOW_DAYS)
+            days = assess(history, respiratory_rates(store))[-n:]
+            if not any(d["source"] for d in days):
+                days = []  # nothing synced or imported yet
+            with self._cache_lock:
+                self._normals = (key, days)
+            return payload(days)
+        finally:
+            store.close()
 
     def summary(self, n: int) -> dict:
         n = max(1, min(MAX_DAYS, n))
@@ -192,6 +215,8 @@ def _handler(app: App):
                     return self._file(target)
                 if url.path == "/api/summary":
                     return self._json(app.summary(int(q.get("days", ["14"])[0])))
+                if url.path == "/api/normals":
+                    return self._json(app.normals(int(q.get("days", ["14"])[0])))
                 if url.path == "/api/day":
                     return self._json(app.day(q["date"][0]))
                 if url.path == "/api/sync":

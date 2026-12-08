@@ -154,11 +154,13 @@ def _ts(day: dt.date, hour: int, tz) -> int:
 
 
 def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
-                 imported: dict[str, Day] | None = None) -> list[Day]:
+                 imported: dict[str, Day] | None = None, lead: int = 0) -> list[Day]:
     """Metrics for the last `days` days, with up to 30 earlier days used as the recovery baseline.
 
     Days the strap has no night for are filled from an imported WHOOP export (WHOOP's own scores), when there is
-    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night."""
+    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night.
+
+    `lead` (at most 30) also returns that many days before the first one, for baselines, without changing any score."""
     from .whoop_export import whoop_days
 
     imported = whoop_days(store) if imported is None else imported
@@ -216,7 +218,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             if day.hrv_ms and day.sleep_perf is not None:
                 history.append((day.hrv_ms, day.sleep_perf))
         prev_strain = day.strain
-        if d >= first:
+        if d >= first - dt.timedelta(days=lead):
             out.append(day)
         d += dt.timedelta(days=1)
     return out
