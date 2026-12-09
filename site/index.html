@@ -88,10 +88,8 @@ nav a:hover { color: var(--fg); }
 
 /* hero */
 .hero { padding-top: 80px; }
-@media (min-width: 1024px) { .hero { padding-top: 130px; } }
-.hero-copy { max-width: 880px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
-.eyebrow { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
-.eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(52,199,89,.2); }
+@media (min-width: 1024px) { .hero { padding-top: 124px; } }
+.hero-copy { max-width: 840px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
 h1 { margin: 0; font-weight: 400; font-size: 40px; line-height: 1.06; letter-spacing: -1.6px; text-wrap: balance; }
 @media (min-width: 640px) { h1 { font-size: 64px; letter-spacing: -2.8px; } }
 h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spacing: -1.2px; text-wrap: balance; }
@@ -111,16 +109,15 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .caption { margin: 14px 4px 0; font-size: 13px; color: var(--muted); }
 .caption code { font-family: var(--font-mono); }
 
-/* stats strip */
-.figures { margin-top: 120px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); border-top: 1px solid var(--border); }
-@media (min-width: 900px) { .figures { grid-template-columns: repeat(4, minmax(0,1fr)); } }
-.figure { padding: 28px 20px 4px 0; }
-.figure + .figure { padding-left: 20px; border-left: 1px solid var(--border); }
-@media (max-width: 899px) { .figure:nth-child(3) { padding-left: 0; border-left: 0; } .figure:nth-child(n+3) { border-top: 1px solid var(--border); } }
-.figure .n { font-size: 56px; line-height: 1; letter-spacing: -.04em; }
-@media (min-width: 1100px) { .figure .n { font-size: 72px; } }
-.figure .n small { font-size: .38em; letter-spacing: -.01em; color: var(--muted); margin-left: 4px; }
-.figure p { margin: 12px 0 0; color: var(--body); font-size: 16px; max-width: 240px; }
+/* grounded spec strip */
+.specs { margin-top: 96px; display: grid; grid-template-columns: minmax(0,1fr); border-top: 1px solid var(--border); }
+@media (min-width: 768px) { .specs { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+.spec { padding: 24px 24px 4px 0; }
+.spec + .spec { border-top: 1px solid var(--border); }
+@media (min-width: 768px) { .spec + .spec { border-top: 0; border-left: 1px solid var(--border); padding-left: 24px; } }
+.spec dt { font-family: var(--font-mono); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.spec dd { margin: 8px 0 0; color: var(--body); font-size: 15.5px; line-height: 1.5; }
+.spec strong { color: var(--fg); font-weight: 500; }
 
 /* sections */
 .section { padding-top: 140px; }
@@ -222,11 +219,9 @@ details[open] .pm::after { transform: rotate(0deg); }
 <main id="top">
   <section class="wrap hero">
     <div class="hero-copy">
-      <span class="eyebrow mono"><i aria-hidden="true"></i>Open source · MIT · macOS</span>
       <h1>Keep your WHOOP strap. Drop the subscription.</h1>
       <p class="lede">Offbeat syncs a WHOOP 5.0 or MG strap to your Mac over Bluetooth and computes sleep stages, HRV,
-        personal recovery, VO2 max, Offbeat Age, intraday stress, workouts and more locally. Full browser app, CLI, and MCP
-        server. No account, no cloud, no monthly fee.</p>
+        recovery, strain, VO2 max, and more locally in SQLite. Open source, MIT licensed, and runs completely offline.</p>
       <div class="ctas">
         <a class="pill pill-dark" href="/demo/">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z"/></svg>
@@ -249,12 +244,20 @@ details[open] .pm::after { transform: rotate(0deg); }
     </figure>
     <p class="caption mono">The local dashboard running with <code>offbeat web --demo</code>: heart rate plus 30-second sleep stages. Numbers are made up.</p>
 
-    <div class="figures">
-      <div class="figure reveal"><div class="n">0</div><p>accounts, servers or subscriptions</p></div>
-      <div class="figure reveal"><div class="n">14<small>+</small></div><p>health, sleep &amp; longevity metrics computed locally in pure Python</p></div>
-      <div class="figure reveal"><div class="n">~3<small>weeks</small></div><p>of data the strap holds, so syncing weekly loses nothing</p></div>
-      <div class="figure reveal"><div class="n">100<small>%</small></div><p>of your data stays on your Mac, in plain SQLite</p></div>
-    </div>
+    <dl class="specs">
+      <div class="spec reveal">
+        <dt>Hardware</dt>
+        <dd><strong>WHOOP 5.0 &amp; MG</strong> over Bluetooth on macOS. The strap buffers ~3 weeks of data, so syncing weekly loses nothing.</dd>
+      </div>
+      <div class="spec reveal">
+        <dt>Storage</dt>
+        <dd><strong>Plain SQLite</strong> on your Mac, with CSV export and every raw optical (PPG) and motion frame kept on disk.</dd>
+      </div>
+      <div class="spec reveal">
+        <dt>Privacy</dt>
+        <dd><strong>Zero servers or accounts.</strong> Pure-Python scoring, bundled fonts, and read/ack-only Bluetooth commands.</dd>
+      </div>
+    </dl>
   </section>
 
   <section id="features" class="wrap section">
@@ -436,7 +439,7 @@ offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
 
 <footer class="site-footer">
   <div class="wrap">
-    <p class="footer-line">Your strap. Your Mac.<br>No subscription.</p>
+    <p class="footer-line">Keep wearing the strap<br>you already paid for.</p>
     <div class="ctas">
       <a class="pill pill-dark" href="/demo/">Try live demo</a>
       <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat">View on GitHub</a>
