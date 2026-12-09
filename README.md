@@ -1,6 +1,7 @@
 # Offbeat
 
 [![CI](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml/badge.svg)](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/offbeat.svg)](https://pypi.org/project/offbeat/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#compatibility)
@@ -27,16 +28,16 @@ over MCP, or hand it to a local Hugging Face model for a written summary.
 
 Requires macOS, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
-Preview the dashboard with zero install in your browser at **[getoffbeat.vercel.app/demo](https://getoffbeat.vercel.app/demo/)**, or run it locally without cloning:
+Preview the dashboard with zero install in your browser at **[getoffbeat.vercel.app/demo](https://getoffbeat.vercel.app/demo/)**, or run it locally in one command:
 
 ```bash
-uvx --from git+https://github.com/kayne-lee/offbeat offbeat web --demo
+uvx offbeat web --demo
 ```
 
 Install the `offbeat` CLI globally:
 
 ```bash
-uv tool install git+https://github.com/kayne-lee/offbeat
+uv tool install offbeat
 offbeat doctor
 ```
 
