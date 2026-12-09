@@ -154,3 +154,52 @@ def test_stages_endpoint_empty_demo_and_strap(tmp_path, server):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_dns_rebinding_host_rejected_and_security_headers_sent(server):
+    import http.client
+    from urllib.parse import urlparse
+
+    base = server(demo=True)
+    port = urlparse(base).port
+
+    # Legitimate local request succeeds and includes defense-in-depth headers.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        conn.request("GET", "/api/info", headers={"Host": f"127.0.0.1:{port}"})
+        res = conn.getresponse()
+        res.read()
+        assert res.status == 200
+        assert res.getheader("X-Content-Type-Options") == "nosniff"
+        assert res.getheader("X-Frame-Options") == "DENY"
+        assert res.getheader("Referrer-Policy") == "no-referrer"
+
+        # DNS rebinding attempt: evil.example resolves to 127.0.0.1, so Host == Origin and Sec-Fetch-Site == same-origin.
+        evil_host = f"evil.example:{port}"
+        conn.request(
+            "GET",
+            "/api/summary",
+            headers={
+                "Host": evil_host,
+                "Origin": f"http://{evil_host}",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        res = conn.getresponse()
+        res.read()
+        assert res.status == 403
+
+        conn.request(
+            "POST",
+            "/api/sync",
+            headers={
+                "Host": evil_host,
+                "Origin": f"http://{evil_host}",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        res = conn.getresponse()
+        res.read()
+        assert res.status == 403
+    finally:
+        conn.close()

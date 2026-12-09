@@ -114,3 +114,23 @@ def test_imported_days_fill_gaps_and_seed_recovery(tmp_path):
     unseeded = metrics.compute_days(store, days=3, tz=UTC, today=dt.date(2026, 12, 2), imported={})
     assert seeded is not None and seeded > {d.date: d for d in unseeded}["2026-12-01"].recovery
     assert by_date["2026-12-02"].source is None
+
+
+def test_read_export_enforces_streaming_cap_on_zip_and_multiple_files(tmp_path):
+    from offbeat.whoop_export import ExportSizeError, read_export
+
+    path = tmp_path / "bomb.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("physiological_cycles.csv", "Cycle start time,Recovery score %,Heart rate variability (ms)\n" + ("a" * 50_000))
+
+    # Single entry exceeding cap is rejected during streaming decompression.
+    with pytest.raises(ExportSizeError):
+        read_export(path, max_unzipped=10_000)
+
+    # Cumulative cap across multiple CSVs is also enforced.
+    multi = tmp_path / "multi.zip"
+    with zipfile.ZipFile(multi, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("physiological_cycles.csv", "Cycle start time,Recovery score %,Heart rate variability (ms)\n" + ("a" * 6_000))
+        z.writestr("workouts.csv", "Cycle start time,Workout start time,Activity name\n" + ("b" * 6_000))
+    with pytest.raises(ExportSizeError):
+        read_export(multi, max_unzipped=10_000)
