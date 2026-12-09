@@ -474,6 +474,8 @@ export type StagesResponse = {
   epochs: StageEpoch[];
 };
 
+import { IS_STATIC_DEMO, staticDemoApi } from "./staticDemo";
+
 const post = (body?: unknown): RequestInit => ({
   method: "POST",
   headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -495,7 +497,7 @@ async function uploadExport(file: File): Promise<ImportResult> {
   return body as ImportResult;
 }
 
-export const api = {
+const liveApi = {
   summary: (days: number) => call<Summary>(`/api/summary?days=${days}`),
   day: (date: string) => call<{ date: string; minutes: Minute[] }>(`/api/day?date=${date}`),
   syncState: () => call<SyncState>("/api/sync"),
@@ -528,3 +530,5 @@ export const api = {
   exportUrl: (kind: "daily" | "seconds", start: string, end: string) =>
     `/api/export?kind=${kind}&start=${start}&end=${end}`,
 };
+
+export const api = IS_STATIC_DEMO ? staticDemoApi : liveApi;

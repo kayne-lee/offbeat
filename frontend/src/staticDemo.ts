@@ -1,0 +1,131 @@
+import type {
+  ImportResult,
+  Info,
+  LifeOverview,
+  LiveState,
+  Minute,
+  NormalsResponse,
+  RecoveryModelInfo,
+  StagesResponse,
+  StatusState,
+  StrapOp,
+  StrapSnapshot,
+  Summary,
+  SummaryJob,
+  SyncState,
+  UserProfile,
+} from "./api";
+
+type StaticBundle = {
+  summary: Summary;
+  normals: NormalsResponse;
+  life: LifeOverview;
+  info: Info;
+  recovery_model: RecoveryModelInfo;
+  sync: SyncState;
+  strap: StrapSnapshot;
+  summarize: SummaryJob;
+  days_detail: Record<string, { date: string; minutes: Minute[] }>;
+  stages: Record<string, StagesResponse>;
+};
+
+let bundlePromise: Promise<StaticBundle> | null = null;
+
+async function loadBundle(): Promise<StaticBundle> {
+  if (!bundlePromise) {
+    bundlePromise = fetch(`${import.meta.env.BASE_URL}demo-data.json`).then((r) => {
+      if (!r.ok) throw new Error(`Failed to load demo data (${r.status})`);
+      return r.json() as Promise<StaticBundle>;
+    });
+  }
+  return bundlePromise;
+}
+
+export const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === "1";
+
+export const staticDemoApi = {
+  async summary(days: number): Promise<Summary> {
+    const b = await loadBundle();
+    const slice = b.summary.days.slice(-Math.max(1, days));
+    return { ...b.summary, days: slice };
+  },
+  async day(date: string): Promise<{ date: string; minutes: Minute[] }> {
+    const b = await loadBundle();
+    if (b.days_detail[date]) return b.days_detail[date];
+    const keys = Object.keys(b.days_detail);
+    return keys.length ? { date, minutes: b.days_detail[keys[keys.length - 1]].minutes } : { date, minutes: [] };
+  },
+  async syncState(): Promise<SyncState> {
+    return (await loadBundle()).sync;
+  },
+  async startSync(): Promise<SyncState & { error?: string }> {
+    const b = await loadBundle();
+    return { ...b.sync, error: "Run Offbeat locally on your Mac (`offbeat web`) to sync a real strap." };
+  },
+  async life(): Promise<LifeOverview> {
+    const b = await loadBundle();
+    return structuredClone(b.life);
+  },
+  async normals(days: number): Promise<NormalsResponse> {
+    const b = await loadBundle();
+    return { ...b.normals, days: b.normals.days.slice(-Math.max(1, days)) };
+  },
+  async stages(date: string): Promise<StagesResponse> {
+    const b = await loadBundle();
+    if (b.stages[date]) return b.stages[date];
+    return { date, available: false, personalized: false, model: "demo", epoch_seconds: 30, totals_min: null, epochs: [] };
+  },
+  async recoveryModel(): Promise<RecoveryModelInfo> {
+    return (await loadBundle()).recovery_model;
+  },
+  async saveProfile(patch: Record<string, unknown>): Promise<UserProfile & { error?: string }> {
+    const b = await loadBundle();
+    Object.assign(b.life.profile, patch);
+    return { ...b.life.profile };
+  },
+  async logJournal(date: string, behavior: string, value: boolean, notes?: string): Promise<{ error?: string }> {
+    const b = await loadBundle();
+    const key = behavior.trim().toLowerCase().replace(/\s+/g, "_");
+    const idx = b.life.journal.entries.findIndex((e) => e.date === date && e.behavior === key);
+    const entry = { date, behavior: key, label: behavior, value, notes: notes ?? null, source: "demo" };
+    if (idx >= 0) b.life.journal.entries[idx] = entry;
+    else b.life.journal.entries.push(entry);
+    return {};
+  },
+  async labelWorkout(workout_id: string, label: string): Promise<{ error?: string }> {
+    const b = await loadBundle();
+    const w = b.life.workouts.find((x) => x.id === workout_id);
+    if (w) w.label = label;
+    return {};
+  },
+  async logCycle(start_date: string): Promise<{ error?: string }> {
+    const b = await loadBundle();
+    b.life.cycle.last_period_start = start_date;
+    return {};
+  },
+  async info(): Promise<Info> {
+    return (await loadBundle()).info;
+  },
+  async strap(): Promise<StrapSnapshot> {
+    return (await loadBundle()).strap;
+  },
+  async checkStrap(): Promise<StatusState & { busy?: StrapOp }> {
+    return (await loadBundle()).strap.status;
+  },
+  async startLive(): Promise<LiveState & { busy?: StrapOp }> {
+    return { ...(await loadBundle()).strap.live, error: "Live heart rate requires running `offbeat web` locally." };
+  },
+  async stopLive(): Promise<LiveState> {
+    return (await loadBundle()).strap.live;
+  },
+  async summaryJob(): Promise<SummaryJob> {
+    return (await loadBundle()).summarize;
+  },
+  async startSummary(): Promise<SummaryJob> {
+    return { ...(await loadBundle()).summarize, error: "Local LLM summaries require running `offbeat web` on your Mac." };
+  },
+  async uploadExport(): Promise<ImportResult> {
+    throw new Error("WHOOP export import runs locally on your Mac (`offbeat web` or `offbeat import`).");
+  },
+  exportUrl: () => "#data",
+};
