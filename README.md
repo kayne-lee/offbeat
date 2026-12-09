@@ -27,10 +27,25 @@ over MCP, or hand it to a local Hugging Face model for a written summary.
 
 Requires macOS, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
+Preview the dashboard with zero install in your browser at **[getoffbeat.vercel.app/demo](https://getoffbeat.vercel.app/demo/)**, or run it locally without cloning:
+
+```bash
+uvx --from git+https://github.com/kayne-lee/offbeat offbeat web --demo
+```
+
+Install the `offbeat` CLI globally:
+
+```bash
+uv tool install git+https://github.com/kayne-lee/offbeat
+offbeat doctor
+```
+
+Or clone the repo (for development, local AI agents, or optional extras):
+
 ```bash
 git clone https://github.com/kayne-lee/offbeat
 cd offbeat
-uv sync                 # add --extra ml for the Hugging Face summary
+uv sync                 # add --extra ml for the Hugging Face summary, or --extra mcp for MCP
 ```
 
 The first time you connect, macOS asks for Bluetooth permission for your terminal app. Allow it
@@ -348,7 +363,7 @@ reverse-engineering work that library builds on.
 
 Open hardware and product work is tracked in [GitHub Issues](https://github.com/kayne-lee/offbeat/issues) and [docs/ble-research.md](docs/ble-research.md), including:
 
-- **Packaging & zero-install demo:** PyPI (`uvx offbeat`), Homebrew tap, `npx` launcher ([#28](https://github.com/kayne-lee/offbeat/issues/28)), and a hosted interactive demo ([#29](https://github.com/kayne-lee/offbeat/issues/29)).
+- **Reliability & dashboard polish:** SQLite WAL/migrations & `/api/life` caching ([#33](https://github.com/kayne-lee/offbeat/issues/33)), BLE timeout/disconnect hardening ([#34](https://github.com/kayne-lee/offbeat/issues/34)), responsive nav + dark/light theme toggle ([#35](https://github.com/kayne-lee/offbeat/issues/35)), and `LifeHub` interactive charts + shareable daily card ([#36](https://github.com/kayne-lee/offbeat/issues/36)).
 - **Daily-driver comfort:** macOS `launchd` background auto-sync & SQLite backups ([#38](https://github.com/kayne-lee/offbeat/issues/38)), plus expanded MCP tools for Offbeat Life ([#37](https://github.com/kayne-lee/offbeat/issues/37)).
 - **Hardware & ecosystem:** Haptic smart alarm (`SET_ALARM_TIME`), MG ECG strip capture, Linux/Windows BLE support, and TCX / Apple Health exports ([#39](https://github.com/kayne-lee/offbeat/issues/39)).
 
