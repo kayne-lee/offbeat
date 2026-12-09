@@ -73,7 +73,7 @@ export const staticDemoApi = {
   async stages(date: string): Promise<StagesResponse> {
     const b = await loadBundle();
     if (b.stages[date]) return b.stages[date];
-    return { date, available: false, personalized: false, model: "demo", epoch_seconds: 30, totals_min: null, epochs: [] };
+    return { date, available: false, personalized: false, model: null, epoch_seconds: 30, totals_min: null, epochs: [] };
   },
   async recoveryModel(): Promise<RecoveryModelInfo> {
     return (await loadBundle()).recovery_model;

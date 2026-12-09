@@ -45,8 +45,8 @@ def build_fixtures() -> dict:
         "message": None,
     }
 
-    # Include per-minute HR and 30s sleep stages for the most recent 14 days so clicking nights works smoothly.
-    recent_dates = [d["date"] for d in summary_90["days"][-14:] if d.get("source")]
+    # Include per-minute HR and 30s sleep stages for the most recent 7 days so clicking nights is fast & snappy.
+    recent_dates = [d["date"] for d in summary_90["days"][-7:] if d.get("source")]
     days_detail: dict[str, dict] = {}
     stages_by_date: dict[str, dict] = {}
     for date in recent_dates:
