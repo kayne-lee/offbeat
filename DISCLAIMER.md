@@ -18,4 +18,6 @@ schema marks as destructive (trim, reboot, firmware, read pointer, lock, ...) is
 (`ALLOWED_COMMANDS` in `src/offbeat/ble.py`). Acknowledging a history chunk tells the strap it may delete it,
 so Offbeat saves each chunk to disk before acknowledging it. Back up your database.
 
-Good-faith takedown or correction requests: open an issue.
+Good-faith takedown, trademark, or correction requests: open an issue on
+[github.com/kayne-lee/offbeat/issues](https://github.com/kayne-lee/offbeat/issues) or reach the maintainer directly via
+their GitHub profile ([github.com/kayne-lee](https://github.com/kayne-lee)).

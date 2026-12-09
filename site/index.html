@@ -251,7 +251,7 @@ details[open] .pm::after { transform: rotate(0deg); }
 
     <div class="figures">
       <div class="figure reveal"><div class="n">0</div><p>accounts, servers or subscriptions</p></div>
-      <div class="figure reveal"><div class="n">14<small>+</small></div><p>WHOOP Life-equivalent metrics computed locally in pure Python</p></div>
+      <div class="figure reveal"><div class="n">14<small>+</small></div><p>health, sleep &amp; longevity metrics computed locally in pure Python</p></div>
       <div class="figure reveal"><div class="n">~3<small>weeks</small></div><p>of data the strap holds, so syncing weekly loses nothing</p></div>
       <div class="figure reveal"><div class="n">100<small>%</small></div><p>of your data stays on your Mac, in plain SQLite</p></div>
     </div>
@@ -341,7 +341,7 @@ details[open] .pm::after { transform: rotate(0deg); }
       <ol class="steps">
         <li class="reveal"><h3>Clone, install, and preview</h3><p>Run <code>uv sync</code>, then <code>uv run offbeat web --demo</code> to explore the full dashboard with synthetic data.</p></li>
         <li class="reveal"><h3>Pair your strap</h3><p>Run <code>uv run offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check strap) — or run <code>uv run offbeat status</code>.</p></li>
-        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>), and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
+        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>) to move stored history from the strap into your local SQLite database, and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
         <li class="reveal"><h3>Tune to your body</h3><p>Run <code>uv run offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
       </ol>
       <div class="backdrop reveal">
@@ -442,8 +442,8 @@ offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
       <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat#readme">Read the README</a>
     </div>
     <div class="footer-small">
-      <span>Unofficial and not affiliated with WHOOP, Inc. Not a medical device. The scores are estimates.</span>
-      <span>MIT licensed · <a href="https://github.com/kayne-lee/offbeat">github.com/kayne-lee/offbeat</a></span>
+      <span>Unofficial and not affiliated with WHOOP, Inc. Not a medical device. The scores are estimates. <a href="https://github.com/kayne-lee/offbeat/blob/main/DISCLAIMER.md">Read disclaimer</a>.</span>
+      <span><a href="https://github.com/kayne-lee/offbeat/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/kayne-lee/offbeat">github.com/kayne-lee/offbeat</a></span>
     </div>
   </div>
 </footer>
