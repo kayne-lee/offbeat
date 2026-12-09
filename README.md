@@ -54,6 +54,7 @@ uv run offbeat sync         # download history from the strap
 uv run offbeat report       # last 7 days in the terminal
 uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
 uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
+uv run offbeat calibrate    # tune recovery to your imported WHOOP export
 uv run offbeat live         # live heart rate
 uv run offbeat export       # daily.csv + seconds.csv for your own analysis
 uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
@@ -95,6 +96,78 @@ and strain for every day, plus sleeps (with stages), workouts and journal answer
 - WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in that chart
   where one source hands over to the other.
 
+### Personal recovery model
+
+The default recovery formula comes from [wearable5.0](https://github.com/LeonardSEO/wearable5.0), which fitted
+one logistic curve to one person's data. If you have imported your WHOOP export (`offbeat import`), you can refit
+that model to your own history:
+
+```bash
+uv run offbeat calibrate
+```
+
+- **How it fits:** Recovery is modeled on the same logistic scale (`100 / (1 + exp(-z))`) from three relative
+  inputs: `log(HRV / your baseline)`, `resting HR - your baseline`, and `sleep performance - your mean`. Each
+  day's baselines come only from up to 30 earlier days (no look-ahead). Fitting uses pure-Python iteratively
+  reweighted least squares (IRLS) with a ridge penalty pulling toward the wearable5.0 coefficients, so small
+  histories stay close to the default while longer histories adapt to your own sensitivity.
+- **Validation and fallback:** `calibrate` trains on the earlier ~80% of complete imported days and checks error
+  (MAE) and correlation against the default formula on the held-back last ~20%. The personal model is saved as
+  active only when you have at least 21 complete days and it beats the default on those held-back days;
+  otherwise Offbeat keeps the default formula active.
+- **Strap vs WHOOP measurements:** The strap's resting HR reads ~4.6 bpm below WHOOP's (`STRAP_RHR_OFFSET`), so
+  strap resting HR is shifted onto WHOOP's scale before scoring (and before updating the rolling baseline, which
+  avoids a step change when transitioning from an export to the strap). If you also have at least 5 nights
+  recorded by both the strap and your WHOOP export, `calibrate` estimates both the resting HR offset and the
+  HRV scale factor from that overlap; without overlapping nights, the resting HR offset uses the published
+  single-wearer value and any HRV or sleep-performance shift between WHOOP and the strap remains unverified
+  until the baseline window fills with strap nights.
+- **Tracking:** Each computed day carries a `recovery_model` field (`"personal"`, `"default"`, or `"whoop"`), and
+  `GET /api/recovery-model` exposes the fitted status and validation numbers.
+
+## Your normal
+
+`offbeat report` marks values that are unusual **for you**. These are observations about your own data, not a
+medical diagnosis, and nothing here has been checked against records of real illness.
+
+```
+      date  sleep   wake  slept  sleep%     HRV    RHR  recov  strain   steps  skin°C   SpO2    from
+2026-12-06  23:27  06:42   6.68     84    54.2   54.9     61     7.3    6247   33.98     96   strap
+2026-12-07  02:40↑ 05:17   6.02     71    46.6   62.0↑    26     9.0    6917   34.99↑    97   strap  !
+```
+
+(Illustrative numbers.) `↑` and `↓` mean higher or lower than your normal (for sleep start, later or earlier).
+`!` marks a **body strain** day, explained under the table.
+
+**How it works**
+
+- Your normal for a metric is the **median of the previous 28 days**. The day being judged, and anything after
+  it, is never included. Nothing is marked until 14 of those days have a value.
+- The usual spread around it is the **MAD** (median absolute deviation, times 1.4826), which a few odd nights
+  barely move ([Leys et al. 2013](https://doi.org/10.1016/j.jesp.2013.03.013)). Each metric has a minimum spread,
+  so a very steady stretch doesn't turn a tiny change into an alarm.
+- A value is **unusual** when it is at least 2 spreads from your normal. Even purely random noise gets about
+  1 value in 13 marked (measured on synthetic data), so one arrow on its own means little.
+- Metrics: HRV (compared on a log scale), resting heart rate, skin temperature, SpO₂, sleep duration, sleep start
+  (around the clock, so 23:50 and 00:10 are 20 minutes apart), strain, steps, and respiratory rate (imported
+  days only). Strain and steps are skipped for today and for strap days with under 18 hours of data.
+- **Strap and WHOOP days are never mixed.** A day is compared only with earlier days from the same source,
+  because the two measure differently (WHOOP's resting heart rate reads about 4–5 bpm higher). So after you
+  switch from an imported history to the strap, markers start again once the strap has 14 days.
+
+**Body strain** means that on the same night your skin temperature was raised and, with it, your resting heart
+rate was raised or your HRV lowered (each by at least 1.5 spreads). Wearable studies of infection report these
+changes: heart rate up and HRV down ([Natarajan et al. 2020](https://doi.org/10.1038/s41746-020-00363-7)),
+resting heart rate up before symptoms ([Mishra et al. 2020](https://doi.org/10.1038/s41551-020-00640-6)),
+skin temperature up with fever ([Smarr et al. 2020](https://doi.org/10.1038/s41598-020-78355-6)), and better
+detection when temperature is included ([Mason et al. 2022](https://doi.org/10.1038/s41598-022-07314-0)). Alcohol,
+stress and travel can set off the same kind of alert
+([Alavi et al. 2022](https://doi.org/10.1038/s41591-021-01593-2)). The thresholds are Offbeat's own simple
+choices, not those studies' algorithms.
+
+The same numbers are served as JSON by `offbeat web` at `/api/normals?days=14` (value, baseline, difference, z
+score and flags for each day) and surfaced in the dashboard.
+
 ## Use it with an AI agent
 
 Open the cloned folder in Claude Code, Codex, Gemini CLI, Cursor, Aider or another coding agent and say "set this up
@@ -131,6 +204,7 @@ days, query the database, import an export and sync the strap.
 | Recovery | HRV against your own baseline, sleep performance and resting HR (wearable5.0's model). Needs about a week of nights, or an imported export |
 | Strain | Exponentially weighted minutes above 94 bpm (wearable5.0's model). Reads low on weight-training days |
 | Steps, max HR | From the per-second records |
+| Sleep stages (wake, light, deep, REM) | 30-second hypnogram from R-R heart rate, dynamic acceleration and time since sleep onset; personalised to your WHOOP sleep history when available |
 
 WHOOP computes its official scores on its servers, so nobody outside WHOOP has the exact formulas. The
 [wearable5.0](https://github.com/LeonardSEO/wearable5.0) project fitted these against WHOOP's own numbers for one
@@ -138,6 +212,69 @@ wearer; expect them to be close, not identical.
 
 Every raw frame from the strap is also kept (`frames` table), including optical (PPG), accelerometer and
 gyroscope records, so you can recompute anything later.
+
+### Sleep stages
+
+For strap nights that include both beat-to-beat R-R intervals and dynamic acceleration (`dyn_accel_g`), Offbeat
+estimates 30-second sleep stages (`wake`, `light`, `deep`, `rem`), populates nightly totals (`wake_min`,
+`light_min`, `deep_min`, `rem_min`) on each day, and exposes the per-epoch hypnogram at
+`GET /api/stages?date=YYYY-MM-DD`. Nights without R-R or motion data gracefully omit stage estimates.
+
+- **Method & citation.** Features and architecture follow
+  [Walch et al. (2019)](https://doi.org/10.1093/sleep/zsz180), *Sleep stage prediction with raw acceleration and
+  photoplethysmography heart rate data derived from a consumer wearable device*, *SLEEP*, 42(12), zsz180.
+  Per-epoch features combine within-night normalised heart rate and Difference-of-Gaussians heart-rate variability
+  (derived from artifact-filtered R-R intervals), stillness-floor-subtracted Gaussian-smoothed dynamic acceleration,
+  and time-since-onset homeostatic/circadian proxies. A compact 3-member MLP ensemble `(32, 16)` followed by a
+  4-state forward-backward HMM runs in pure Python (~0.1 s per night) from the shipped 45 KB
+  [`src/offbeat/models/sleep_stages.json`](src/offbeat/models/sleep_stages.json) with no extra runtime
+  dependencies.
+- **Training data & licence.** Trained offline by [`tools/train_sleep_stages.py`](tools/train_sleep_stages.py)
+  (`uv sync --extra train && uv run python tools/train_sleep_stages.py`), which downloads the open-access PhysioNet
+  dataset on demand (never committed to the repo). Contains information from
+  [Motion and heart rate from a wrist-worn wearable and labeled sleep from polysomnography](https://physionet.org/content/sleep-accel/1.0.0/)
+  (Walch, 2019, v1.0.0, DOI `10.13026/hmhs-py35`), which is made available under the
+  [ODC Attribution License (ODC-By v1.0)](https://opendatacommons.org/licenses/by/1-0/). See
+  [`src/offbeat/models/SLEEP_STAGES_LICENSE.md`](src/offbeat/models/SLEEP_STAGES_LICENSE.md) for full licence notes.
+- **Evaluation (31-subject Leave-One-Subject-Out cross-validation, 26,766 PSG epochs).** Every model, scaler and
+  HMM transition matrix is fitted strictly on the 30 training subjects and scored on the held-out subject:
+
+  | Model | Accuracy | Cohen's κ | Macro-F1 |
+  |---|---:|---:|---:|
+  | Majority-class baseline (always `light`) | 55.2% | 0.000 | 0.178 |
+  | Raw 3×MLP `(32, 16)` | 67.9% | 0.450 | 0.608 |
+  | **3×MLP `(32, 16)` + HMM (shipped default)** | **68.7%** *(median 69.9%)* | **0.477** *(median 0.477)* | **0.617** |
+
+  Per-stage performance of the shipped default model (31-subject LOSO CV):
+
+  | Stage | One-vs-rest acc | Precision | Recall | F1 | True % | Predicted % | Epochs |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Wake | 93.0% | 71.6% | 37.4% | 0.491 | 9.1% | 4.7% | 2,427 |
+  | Light (N1+N2) | 71.3% | 72.1% | 78.2% | 0.750 | 55.2% | 59.8% | 14,771 |
+  | Deep (N3+N4) | 88.2% | 57.2% | 57.4% | 0.573 | 13.8% | 13.8% | 3,685 |
+  | REM | 84.9% | 65.9% | 64.8% | 0.654 | 22.0% | 21.6% | 5,883 |
+
+  Confusion matrix (rows = PSG truth, columns = predicted):
+
+  | True \ Pred | Wake | Light | Deep | REM |
+  |---|---:|---:|---:|---:|
+  | **Wake** | 907 | 1,136 | 91 | 293 |
+  | **Light** | 302 | 11,549 | 1,371 | 1,549 |
+  | **Deep** | 7 | 1,433 | 2,115 | 130 |
+  | **REM** | 50 | 1,900 | 120 | 3,813 |
+
+- **Personalisation.** When you have at least 7 imported non-nap nights from `offbeat import`, Offbeat computes your
+  empirical stage proportions (shrunk toward the population prior with a 10-night pseudo-count) and adjusts the
+  per-epoch posteriors via Bayes class-prior adjustment (Saerens et al., 2002). Because WHOOP exports contain only
+  nightly stage totals and no per-epoch polysomnography labels, individual nights cannot be epoch-validated this
+  way — only long-run nightly stage proportions are aligned to your own history. With fewer than 7 nights, Offbeat
+  falls back to the population defaults.
+- **Limits.** The model was trained on 31 Apple Watch + in-lab PSG recordings and transferred to WHOOP 5.0 1 Hz
+  biometrics (we subtract each night's 10th-percentile acceleration floor and resample R-R HR to a matching 5-second
+  grid, but cross-device and cohort differences remain). Wrist PPG and motion cannot measure brain waves (EEG) or
+  eye movements (EOG): Cohen's κ ≈ 0.48 is typical of open wrist-only methods and well below clinical PSG
+  inter-rater agreement (~0.80). Lying still while awake is often scored as light sleep (wake recall 37.4%). Not a
+  medical device.
 
 ## Hugging Face
 
@@ -198,5 +335,7 @@ The landing page deploys to Vercel automatically when `main` changes (the Vercel
 ## License
 
 MIT, see [LICENSE](LICENSE). The vendored decoder keeps its own MIT license
-([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)). The bundled DM Sans and Google Sans Code fonts are
-under the SIL Open Font License ([frontend/public/fonts/](frontend/public/fonts)).
+([src/offbeat/whoop5/LICENSE](src/offbeat/whoop5/LICENSE)). The shipped sleep-stage model weights are derived from
+the PhysioNet `sleep-accel` dataset under ODC-By v1.0
+([src/offbeat/models/SLEEP_STAGES_LICENSE.md](src/offbeat/models/SLEEP_STAGES_LICENSE.md)). The bundled DM Sans and
+Google Sans Code fonts are under the SIL Open Font License ([frontend/public/fonts/](frontend/public/fonts)).

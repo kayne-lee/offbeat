@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import datetime as dt
+import json
 import sqlite3
 import sys
 import time
 from pathlib import Path
 
 from . import strap
+from .baselines import WINDOW_DAYS, assess, marker, report_notes, respiratory_rates
 from .data import database_info
 from .jsonout import document, emit, timestamp
 from .metrics import compute_days
@@ -110,21 +112,29 @@ async def _live(args) -> int:
 
 
 def _report(args) -> int:
+    if getattr(args, "period", None):
+        from .life_cli import cmd_period_report
+        return cmd_period_report(args)
     store = Store(args.db)
-    days = compute_days(store, args.days)
     if args.json:
+        days = compute_days(store, args.days)
         emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
         return 0
+    history = compute_days(store, args.days, lead=WINDOW_DAYS)
+    days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
     heads = ["date", "sleep", "wake", "slept", "sleep%", "HRV", "RHR", "recov", "strain", "steps", "skin°C", "SpO2", "from"]
     print("  ".join(h.rjust(w) for h, (_, w) in zip(heads, cols)))
-    for d in days:
+    for d, normal in zip(days, normals):
         row = d.row()
-        print("  ".join(("-" if row[c] is None else str(row[c])).rjust(w) for c, w in cols))
+        # the character after each value is a space, or an arrow when it is unusual for you
+        line = " ".join(("-" if row[c] is None else str(row[c])).rjust(w) + marker(normal, c) for c, w in cols)
+        print((line + (" !" if normal["flags"] else "")).rstrip())
     print("\nfrom: strap = estimated on this Mac; whoop = WHOOP's own score, from your imported export.")
     print("Recovery needs about a week of nights to settle (imported nights count toward it).")
+    print("\n".join(report_notes(normals, tuple(c for c, _ in cols))))
     return 0
 
 
@@ -185,6 +195,22 @@ def _web(args) -> int:
     return 0
 
 
+def _calibrate(args) -> int:
+    from .personal_recovery import calibrate, format_report
+
+    store = Store(args.db)
+    try:
+        model = calibrate(store)
+        db_path = str(store.path)
+    finally:
+        store.close()
+    if args.json:
+        print(json.dumps(model.to_dict(), indent=2))
+    else:
+        print(format_report(model, db_path=db_path))
+    return 0
+
+
 def _doctor(args) -> int:
     from . import doctor
 
@@ -228,8 +254,6 @@ def _add_agent_arguments(sub) -> None:
     p.add_argument("--no-connect", action="store_true", help="look for a strap but don't connect to it")
     p.add_argument("--scan-timeout", type=float, default=10, help="seconds to look for a strap (default: %(default)g)")
     sub.add_parser("mcp", help="MCP server on stdio, so an AI agent can use your data (needs --extra mcp)")
-
-
 def main(argv: list[str] | None = None) -> int:
     from .summarize import DEFAULT_MODEL
 
@@ -243,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--seconds", type=float, default=60)
     p = sub.add_parser("report", help="daily sleep, HRV, resting HR, recovery and strain")
     p.add_argument("--days", type=int, default=7)
+    p.add_argument("--period", choices=("weekly", "monthly"), default=None, help="weekly or monthly comparison report")
     p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
     p.add_argument("path", help="the .zip, or the folder you unzipped it into")
     p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
@@ -256,6 +281,57 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    p = sub.add_parser("calibrate", help="fit and validate a personal recovery model from your WHOOP export")
+    p.add_argument("--json", action="store_true", help="print calibration metrics as JSON")
+
+    p = sub.add_parser("profile", help="view or edit your local user profile (age, sex, height, weight, max HR)")
+    p.add_argument("--birth-year", type=int, default=None)
+    p.add_argument("--age", type=int, default=None)
+    p.add_argument("--sex", choices=("male", "female", "other"), default=None)
+    p.add_argument("--height-cm", type=float, default=None)
+    p.add_argument("--weight-kg", type=float, default=None)
+    p.add_argument("--max-hr", type=int, default=None)
+    p.add_argument("--sleep-baseline-h", type=float, default=None)
+    p.add_argument("--wake-time", default=None, help="target wake time HH:MM for sleep planner")
+    p.add_argument("--cycle-tracking", action=argparse.BooleanOptionalAction, default=None, help="opt in/out of cycle insights")
+    p.add_argument("--clear", action="store_true", help="clear all profile fields")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("life", help="VO2 max, Offbeat Age, HR zones, calories, stress, sleep coach, strain target, health monitor")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--date", default=None, help="ISO date YYYY-MM-DD (default: latest day with data)")
+    p.add_argument("--wake", default=None, help="target wake time HH:MM for sleep planner")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("workouts", help="auto-detected and imported workouts (with optional label editing)")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--set-label", nargs=2, metavar=("WORKOUT_ID", "LABEL"), default=None)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("journal", help="log daily behaviors and inspect their estimated impact")
+    jsub = p.add_subparsers(dest="action", required=True)
+    jl = jsub.add_parser("log", help="log one behavior (yes/no)")
+    jl.add_argument("behavior", help="e.g. alcohol, late_caffeine, meditation, or custom name")
+    jl.add_argument("answer", help="yes or no")
+    jl.add_argument("--date", default=None, help="ISO date YYYY-MM-DD (default: today)")
+    jl.add_argument("--notes", default=None)
+    jl.add_argument("--json", action="store_true")
+    jls = jsub.add_parser("list", help="list recent journal entries")
+    jls.add_argument("--limit", type=int, default=30)
+    jls.add_argument("--json", action="store_true")
+    ji = jsub.add_parser("impact", help="regression impact estimates on recovery, HRV, and sleep")
+    ji.add_argument("--days", type=int, default=90)
+    ji.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("cycle", help="opt-in cycle insights (period logging and skin-temp phase estimate)")
+    csub = p.add_subparsers(dest="action", required=True)
+    cs = csub.add_parser("status", help="show current cycle phase estimate")
+    cs.add_argument("--json", action="store_true")
+    cl = csub.add_parser("log", help="log a period start date")
+    cl.add_argument("date", help="ISO date YYYY-MM-DD")
+    cl.add_argument("--notes", default=None)
+    cl.add_argument("--json", action="store_true")
+
     _add_agent_arguments(sub)
     args = ap.parse_args(argv)
 
@@ -283,8 +359,12 @@ def _run(args) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
+    if args.cmd in ("profile", "life", "workouts", "journal", "cycle"):
+        from .life_cli import cmd_cycle, cmd_journal, cmd_life, cmd_profile, cmd_workouts
+        return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,
+                "journal": cmd_journal, "cycle": cmd_cycle}[args.cmd](args)
     return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
-            "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
+            "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
 
 
 if __name__ == "__main__":

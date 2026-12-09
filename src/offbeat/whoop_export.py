@@ -103,6 +103,12 @@ def cycle_to_day(row: dict[str, str]):
         return None
     asleep = _num(row.get("Asleep duration (min)"))
     need = _num(row.get("Sleep need (min)"))
+    recovery = _num(row.get("Recovery score %"))
+    wake_min = _num(row.get("Awake duration (min)"))
+    light_min = _num(row.get("Light sleep duration (min)"))
+    deep_min = _num(row.get("Deep (SWS) duration (min)"))
+    rem_min = _num(row.get("REM duration (min)"))
+    has_stages = any(v is not None for v in (wake_min, light_min, deep_min, rem_min))
     return Day(
         date=date,
         sleep_start=onset[11:16] or None,
@@ -114,10 +120,16 @@ def cycle_to_day(row: dict[str, str]):
         spo2_pct=_num(row.get("Blood oxygen %")),
         sleep_need_h=round(need / 60, 2) if need is not None else None,
         sleep_perf=_num(row.get("Sleep performance %")),
-        recovery=_num(row.get("Recovery score %")),
+        recovery=recovery,
         strain=_num(row.get("Day Strain")),
         max_hr=_int(row.get("Max HR (bpm)")),
         source="whoop",
+        recovery_model="whoop" if recovery is not None else None,
+        wake_min=wake_min,
+        light_min=light_min,
+        deep_min=deep_min,
+        rem_min=rem_min,
+        stages_model="whoop" if has_stages else None,
     )
 
 

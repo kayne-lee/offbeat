@@ -72,7 +72,13 @@ agent shell may need permission to use Bluetooth at all.
 | `doctor` | `--json`, `--no-bluetooth`, `--no-connect`, `--scan-timeout` |
 | `status` | `--json`, `--offline` (database only), `--scan-timeout`, `--pairing-timeout` |
 | `sync` | `--json`, `--max-minutes` (default 60), `--scan-timeout`, `--pairing-timeout`. See the rules above |
-| `report` | `--json`, `--days` (default 7) |
+| `report` | `--json`, `--days` (default 7), `--period weekly\|monthly` |
+| `calibrate` | `--json`; fits a personal recovery model from imported WHOOP history |
+| `profile` | `--json`, `--age`, `--sex`, `--height-cm`, `--weight-kg`, `--max-hr`, `--wake-time`, `--cycle-tracking` |
+| `life` | `--json`, `--days`, `--date`, `--wake`; VO2 max, Offbeat Age, HR zones, calories, stress, sleep coach, health monitor |
+| `workouts` | `--json`, `--days`, `--set-label ID LABEL` |
+| `journal` | `log BEHAVIOR yes\|no`, `list`, `impact` (all support `--json`) |
+| `cycle` | `status`, `log YYYY-MM-DD` (opt-in via `profile --cycle-tracking`) |
 | `import PATH` | `--json`. Importing the same export again replaces rows |
 | `web` | serves until stopped; `--no-open`, `--port`, `--demo` |
 | `live` | `--seconds` (default 60), `--scan-timeout`, `--pairing-timeout` |

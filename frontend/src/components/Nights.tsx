@@ -1,4 +1,4 @@
-import type { Day } from "../api";
+import type { Day, NormalDay } from "../api";
 import { fmtH, fmtNum, fmtShortDay, hasData, isNum, zone, type Zone } from "../format";
 import { Window } from "./Window";
 
@@ -11,8 +11,9 @@ const TAGS: { zone: ZoneFilter; label: string }[] = [
   { zone: "red", label: "Run down" },
 ];
 
-export function Nights({ days, selected, filter, setFilter, onPick }: {
+export function Nights({ days, normals, selected, filter, setFilter, onPick }: {
   days: Day[];
+  normals: Map<string, NormalDay>;
   selected: string | null;
   filter: ZoneFilter;
   setFilter: (z: ZoneFilter) => void;
@@ -65,7 +66,15 @@ export function Nights({ days, selected, filter, setFilter, onPick }: {
                     return (
                       <tr key={r.date} className={r.date === selected ? "selected" : ""} tabIndex={0} onClick={pick}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }}>
-                        <td>{fmtShortDay(r.date)}</td>
+                        <td>
+                          {fmtShortDay(r.date)}
+                          {(() => {
+                            const fl = normals.get(r.date)?.flags;
+                            if (!fl?.length) return null;
+                            const text = fl.map((f) => f.text).join(" ");
+                            return <span className="flag-pill mono" title={`Body strain: ${text}`} aria-label={`Body strain: ${text}`}>!</span>;
+                          })()}
+                        </td>
                         <td className="t">{r.sleep_start ?? "–"}</td>
                         <td className="t">{r.sleep_end ?? "–"}</td>
                         <td className="num">{isNum(r.asleep_h) ? fmtH(r.asleep_h) : "–"}</td>

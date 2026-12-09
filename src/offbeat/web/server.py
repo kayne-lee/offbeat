@@ -14,14 +14,27 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .. import __version__
-from ..metrics import compute_days
+from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
+from ..fitness import save_workout_label
+from ..journal import compute_journal_impacts, load_entries, log_entry
+from ..life import build_life_overview, log_period_start
+from ..metrics import compute_days, main_sleep_samples
+from ..personal_recovery import load_recovery_model, recovery_model_stamp
+from ..profile import load_profile, profile_stamp, update_profile
+from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
 from . import demo
 from .jobs import LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_link  # noqa: F401  (SyncJob: re-export)
 
 STATIC = Path(__file__).parent / "static"
 MAX_DAYS = 400
-POST_ROUTES = {"/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import"}
+MAX_JSON_BODY = 64 * 1024
+API_VERSION = 2
+NOT_FOUND_API_MSG = "Endpoint not found. If you updated Offbeat, stop `offbeat web` (Ctrl-C) and start it again."
+POST_ROUTES = {
+    "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
+    "/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle",
+}
 ML_MISSING = "The written summary needs the ml extra. Stop the dashboard, run: uv sync --extra ml, and start it again."
 
 
@@ -37,6 +50,28 @@ class App:
         self.summarizer = SummaryJob(self.days_for_summary, ml_available, summarizer)
         self._cache: dict = {}
         self._cache_lock = threading.Lock()
+        self._normals: tuple | None = None  # (key, days) of the last /api/normals
+
+    def normals(self, n: int) -> dict:
+        n = max(1, min(MAX_DAYS, n))
+        if self.demo:
+            return payload(assess(demo.days(n + WINDOW_DAYS))[-n:], demo=True)
+        store = Store(self.db)
+        try:
+            key = (n, store.time_range(), store.last_sync(), store.whoop_import_stamp(), dt.date.today())
+            with self._cache_lock:
+                cached = self._normals
+            if cached and cached[0] == key:
+                return payload(cached[1])
+            history = compute_days(store, n, lead=WINDOW_DAYS)
+            days = assess(history, respiratory_rates(store))[-n:]
+            if not any(d["source"] for d in days):
+                days = []  # nothing synced or imported yet
+            with self._cache_lock:
+                self._normals = (key, days)
+            return payload(days)
+        finally:
+            store.close()
 
     def days_for_summary(self, n: int) -> list:
         if self.demo:
@@ -50,8 +85,8 @@ class App:
     def info(self) -> dict:
         from .upload import MAX_UPLOAD
 
-        out = {"version": __version__, "demo": self.demo, "ml_available": self.summarizer.available(),
-               "max_upload": MAX_UPLOAD, "busy": self.gate.holder}
+        out = {"version": __version__, "api_version": API_VERSION, "demo": self.demo,
+               "ml_available": self.summarizer.available(), "max_upload": MAX_UPLOAD, "busy": self.gate.holder}
         if self.demo:  # nothing about the real database in demo mode
             return {**out, "db": None, "db_bytes": None, "last_sync": time.time() - 2 * 3600,
                     "last_sync_records": 48211, "range": None, "imported_days": 0}
@@ -73,7 +108,7 @@ class App:
         try:
             rng = store.time_range()
             last = store.last_sync()
-            key = (n, rng, last, store.whoop_import_stamp(), dt.date.today())
+            key = (n, rng, last, store.whoop_import_stamp(), recovery_model_stamp(store), dt.date.today())
             with self._cache_lock:
                 rows = self._cache.get(key)
             if rows is None:
@@ -110,6 +145,123 @@ class App:
             minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
                             "state": "SLEEP" if sleep else "WAKE"})
         return {"date": date, "minutes": minutes}
+
+    def recovery_model(self) -> dict:
+        if self.demo:
+            return {"demo": True, "active": False, "model": "default", "reason": "demo mode"}
+        store = Store(self.db)
+        try:
+            model = load_recovery_model(store)
+        finally:
+            store.close()
+        if model is None:
+            return {"demo": False, "active": False, "model": "default", "reason": "not calibrated yet"}
+        return {"demo": False, "model": "personal" if model.active else "default", **model.to_dict()}
+
+    def stages(self, date: str) -> dict:
+        d = dt.date.fromisoformat(date)
+        if self.demo:
+            return demo.stages(date)
+        tz = dt.datetime.now().astimezone().tzinfo
+        start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(12), tz).timestamp())
+        end = int(dt.datetime.combine(d, dt.time(18), tz).timestamp())
+        store = Store(self.db)
+        try:
+            window = store.samples(start, end)
+            priors = personal_priors_from_store(store)
+        finally:
+            store.close()
+        found = main_sleep_samples(window, d, tz)
+        if found is None:
+            return _no_stages(date)
+        _, _, sleep = found
+        result = stage_night(sleep, personal_priors=priors)
+        return _no_stages(date) if result is None else result.to_dict(date)
+
+    def profile_get(self) -> dict:
+        if self.demo:
+            return {"demo": True, **demo.demo_profile().to_dict()}
+        store = Store(self.db)
+        try:
+            return {"demo": False, **load_profile(store).to_dict()}
+        finally:
+            store.close()
+
+    def profile_update(self, patch: dict) -> dict:
+        store = Store(self.db)
+        try:
+            p = update_profile(store, patch)
+            with self._cache_lock:
+                self._cache.clear()
+                self._normals = None
+            return {"demo": False, **p.to_dict()}
+        finally:
+            store.close()
+
+    def life(self, n: int = 30, date: str | None = None, wake_time: str | None = None) -> dict:
+        n = max(7, min(MAX_DAYS, n))
+        if date:
+            dt.date.fromisoformat(date)  # validate ISO format -> 400 on bad date
+        if self.demo:
+            return demo.life_overview(n, date=date, wake_time=wake_time)
+        store = Store(self.db)
+        try:
+            return build_life_overview(store, days_count=n, date=date, wake_time=wake_time)
+        finally:
+            store.close()
+
+    def journal_get(self, n: int = 60) -> dict:
+        n = max(1, min(MAX_DAYS, n))
+        if self.demo:
+            ov = demo.life_overview(n)
+            return {"demo": True, **ov["journal"]}
+        store = Store(self.db)
+        try:
+            days = compute_days(store, max(n, 60))
+            entries = load_entries(store)
+            return {"demo": False, "entries": entries[-180:], "impact": compute_journal_impacts(entries, days)}
+        finally:
+            store.close()
+
+    def journal_post(self, body: dict) -> dict:
+        date = body.get("date") or dt.date.today().isoformat()
+        behavior = body.get("behavior") or ""
+        if "value" not in body:
+            raise ValueError("value (true/false) is required")
+        store = Store(self.db)
+        try:
+            return log_entry(store, str(date), str(behavior), bool(body["value"]), body.get("notes"))
+        finally:
+            store.close()
+
+    def workout_label_post(self, body: dict) -> dict:
+        store = Store(self.db)
+        try:
+            return save_workout_label(store, str(body.get("workout_id") or ""), str(body.get("label") or ""), body.get("notes"))
+        finally:
+            store.close()
+
+    def cycle_post(self, body: dict) -> dict:
+        start_date = str(body.get("start_date") or "")
+        if not start_date:
+            raise ValueError("start_date (YYYY-MM-DD) is required")
+        store = Store(self.db)
+        try:
+            return log_period_start(store, start_date, body.get("notes"))
+        finally:
+            store.close()
+
+
+def _no_stages(date: str) -> dict:
+    return {
+        "date": date,
+        "available": False,
+        "personalized": False,
+        "model": None,
+        "epoch_seconds": EPOCH_SECONDS,
+        "totals_min": None,
+        "epochs": [],
+    }
 
 
 def _baseline(rows: list[dict]) -> dict:
@@ -170,10 +322,43 @@ def _handler(app: App):
                     return self._file(target)
                 if url.path == "/api/summary":
                     return self._json(app.summary(int(q.get("days", ["14"])[0])))
+                if url.path == "/api/normals":
+                    return self._json(app.normals(int(q.get("days", ["14"])[0])))
                 if url.path == "/api/day":
                     return self._json(app.day(q["date"][0]))
+                if url.path == "/api/stages":
+                    return self._json(app.stages(q["date"][0]))
                 if url.path == "/api/sync":
                     return self._json(app.sync.snapshot())
+                if url.path == "/api/recovery-model":
+                    return self._json(app.recovery_model())
+                if url.path == "/api/profile":
+                    return self._json(app.profile_get())
+                if url.path == "/api/life":
+                    return self._json(app.life(
+                        int(q.get("days", ["30"])[0]),
+                        date=q.get("date", [None])[0],
+                        wake_time=q.get("wake", [None])[0],
+                    ))
+                if url.path == "/api/journal":
+                    return self._json(app.journal_get(int(q.get("days", ["60"])[0])))
+                if url.path == "/api/journal/impact":
+                    return self._json(app.journal_get(int(q.get("days", ["90"])[0]))["impact"])
+                if url.path == "/api/workouts":
+                    ov = app.life(int(q.get("days", ["30"])[0]))
+                    return self._json({"demo": ov["demo"], "workouts": ov["workouts"]})
+                if url.path == "/api/reports":
+                    period = q.get("period", ["weekly"])[0]
+                    if period not in ("weekly", "monthly"):
+                        raise ValueError("period must be 'weekly' or 'monthly'")
+                    ov = app.life(60)
+                    return self._json({"demo": ov["demo"], **ov["reports"][period]})
+                if url.path == "/api/health-monitor":
+                    ov = app.life(30)
+                    return self._json({"demo": ov["demo"], **ov["health_monitor"]})
+                if url.path == "/api/cycle":
+                    ov = app.life(60)
+                    return self._json({"demo": ov["demo"], **ov["cycle"]})
                 if url.path == "/api/info":
                     return self._json(app.info())
                 if url.path == "/api/strap":
@@ -187,7 +372,21 @@ def _handler(app: App):
                     return self._export(q)
             except (KeyError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
+            if url.path.startswith("/api/"):
+                return self._json({"error": NOT_FOUND_API_MSG, "code": "not_found"}, 404)
             self.send_error(404)
+
+        def _read_json_body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or "0")
+            if length > MAX_JSON_BODY:
+                raise ValueError("request body too large")
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("JSON body must be an object")
+            return data
 
         def _same_origin(self) -> bool:
             """Only the page itself may change anything, not some other site the browser has open."""
@@ -248,6 +447,8 @@ def _handler(app: App):
         def do_POST(self) -> None:
             path = urlparse(self.path).path
             if path not in POST_ROUTES:
+                if path.startswith("/api/"):
+                    return self._json({"error": NOT_FOUND_API_MSG, "code": "not_found"}, 404)
                 return self.send_error(404)
             if not self._same_origin():
                 if path == "/api/import":
@@ -255,14 +456,10 @@ def _handler(app: App):
                 return self._json({"error": "cross-origin request refused"}, 403)
             if path == "/api/import":
                 return self._import()
-            if self.headers.get("Content-Length") not in (None, "0"):  # small JSON bodies only
-                try:
-                    n = max(0, min(int(self.headers["Content-Length"]), 4096))
-                    body = json.loads(self.rfile.read(n) or b"{}")
-                except ValueError:
-                    return self._json({"error": "bad JSON body"}, 400)
-            else:
-                body = {}
+            try:
+                body = self._read_json_body()
+            except (ValueError, json.JSONDecodeError) as e:
+                return self._json({"error": str(e) or "bad JSON body"}, 400)
             if path == "/api/sync":
                 if app.demo:
                     return self._json({"error": "Sync is off in demo mode.", "demo": True}, 409)
@@ -285,6 +482,20 @@ def _handler(app: App):
                     return self._json({"error": "days must be a number"}, 400)
                 started = app.summarizer.start(n)
                 return self._json(app.summarizer.snapshot(), 202 if started else 409)
+            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle"):
+                if app.demo:
+                    return self._json({"error": "Edits are off in demo mode."}, 409)
+                try:
+                    if path == "/api/profile":
+                        return self._json(app.profile_update(body))
+                    if path == "/api/journal":
+                        return self._json(app.journal_post(body))
+                    if path == "/api/workouts/label":
+                        return self._json(app.workout_label_post(body))
+                    if path == "/api/cycle":
+                        return self._json(app.cycle_post(body))
+                except (KeyError, ValueError) as e:
+                    return self._json({"error": str(e)}, 400)
 
         def _import(self) -> None:
             from .upload import UploadError, check_request, import_upload, receive

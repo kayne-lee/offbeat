@@ -144,6 +144,12 @@ class Day:
     max_hr: int | None = None
     coverage_h: float | None = None
     source: str | None = None  # "strap" (computed here) or "whoop" (from an imported WHOOP export)
+    recovery_model: str | None = None  # "personal", "default", or "whoop" when recovery is set
+    wake_min: float | None = None
+    light_min: float | None = None
+    deep_min: float | None = None
+    rem_min: float | None = None
+    stages_model: str | None = None  # "default", "personalized", or "whoop"
 
     def row(self) -> dict:
         return asdict(self)
@@ -153,15 +159,31 @@ def _ts(day: dt.date, hour: int, tz) -> int:
     return int(dt.datetime.combine(day, dt.time(hour), tz).timestamp())
 
 
+def main_sleep_samples(window: list[Sample], d: dt.date, tz) -> tuple[int, int, list[Sample]] | None:
+    """Return (start_ts, end_ts, samples) for the longest sleep period ending on date `d` before 18:00."""
+    periods = [p for p in sleep_periods(window) if p[1] >= _ts(d, 0, tz)]
+    if not periods:
+        return None
+    a, b = max(periods, key=lambda p: p[1] - p[0])
+    return a, b, [s for s in window if a <= s.t <= b]
+
+
 def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
-                 imported: dict[str, Day] | None = None) -> list[Day]:
+                 imported: dict[str, Day] | None = None, lead: int = 0) -> list[Day]:
     """Metrics for the last `days` days, with up to 30 earlier days used as the recovery baseline.
 
     Days the strap has no night for are filled from an imported WHOOP export (WHOOP's own scores), when there is
-    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night."""
+    one. Those nights also count toward the recovery baseline, so recovery works from the first synced night.
+
+    `lead` (at most 30) also returns that many days before the first one, for baselines, without changing any score."""
+    from .personal_recovery import load_recovery_model
+    from .sleep_stages import personal_priors_from_store, stage_night
     from .whoop_export import whoop_days
 
     imported = whoop_days(store) if imported is None else imported
+    model = load_recovery_model(store)
+    use_personal = model is not None and model.active
+    personal_priors = personal_priors_from_store(store)
     tz = tz or dt.datetime.now().astimezone().tzinfo
     today = today or dt.datetime.now(tz).date()
     first = today - dt.timedelta(days=days - 1)
@@ -174,6 +196,18 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
         return all_samples[bisect.bisect_left(times, a):bisect.bisect_left(times, b)]
 
     history: list[tuple[float, float]] = []
+    personal_history: list[tuple[float, float, float]] = []
+    if use_personal and model is not None:
+        warmup_iso = warmup.isoformat()
+        prior = [
+            imported[k] for k in sorted(imported)
+            if k < warmup_iso and imported[k].hrv_ms and imported[k].hrv_ms > 0
+            and imported[k].resting_hr and imported[k].resting_hr > 0
+            and imported[k].sleep_perf is not None
+        ]
+        for imp in prior[-model.baseline_window:]:
+            personal_history.append((imp.hrv_ms, imp.sleep_perf, imp.resting_hr))
+
     prev_strain: float | None = None
     out: list[Day] = []
     d = warmup
@@ -187,10 +221,9 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             day.max_hr = max((s.hr for s in awake if s.hr), default=None)
         # main sleep: the longest sleep period that ends on this day before 18:00
         window = between(_ts(d - dt.timedelta(days=1), 12, tz), _ts(d, 18, tz))
-        periods = [p for p in sleep_periods(window) if p[1] >= _ts(d, 0, tz)]
-        if periods:
-            a, b = max(periods, key=lambda p: p[1] - p[0])
-            sleep = [s for s in window if a <= s.t <= b]
+        found = main_sleep_samples(window, d, tz)
+        if found is not None:
+            a, b, sleep = found
             asleep_ms = sum(1 for s in sleep if s.state == "SLEEP") * 1000
             day.sleep_start = dt.datetime.fromtimestamp(a, tz).strftime("%H:%M")
             day.sleep_end = dt.datetime.fromtimestamp(b, tz).strftime("%H:%M")
@@ -206,17 +239,37 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             if asleep_ms:
                 day.sleep_perf = round(sleep_performance(asleep_ms, need), 0)
             if day.hrv_ms and day.resting_hr and day.sleep_perf is not None:
-                day.recovery = round(recovery_estimate(history, day.hrv_ms, day.sleep_perf,
-                                                       day.resting_hr + STRAP_RHR_OFFSET), 0)
+                if use_personal and model is not None:
+                    hrv_w = day.hrv_ms * model.hrv_scale
+                    rhr_w = day.resting_hr + model.rhr_offset
+                    day.recovery = round(model.predict(personal_history, hrv_w, day.sleep_perf, rhr_w), 0)
+                    day.recovery_model = "personal"
+                    personal_history.append((hrv_w, day.sleep_perf, rhr_w))
+                else:
+                    day.recovery = round(recovery_estimate(history, day.hrv_ms, day.sleep_perf,
+                                                           day.resting_hr + STRAP_RHR_OFFSET), 0)
+                    day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
+            if d >= first:
+                stages = stage_night(sleep, personal_priors=personal_priors)
+                if stages is not None:
+                    day.wake_min = stages.totals_min["wake"]
+                    day.light_min = stages.totals_min["light"]
+                    day.deep_min = stages.totals_min["deep"]
+                    day.rem_min = stages.totals_min["rem"]
+                    day.stages_model = stages.model
         if day.asleep_h is not None or day.coverage_h is not None:
             day.source = "strap"
         if day.asleep_h is None and d.isoformat() in imported:
             day = replace(imported[d.isoformat()])
+            if day.recovery is not None and day.recovery_model is None:
+                day.recovery_model = "whoop"
             if day.hrv_ms and day.sleep_perf is not None:
                 history.append((day.hrv_ms, day.sleep_perf))
+                if day.resting_hr and day.hrv_ms > 0 and day.resting_hr > 0:
+                    personal_history.append((day.hrv_ms, day.sleep_perf, day.resting_hr))
         prev_strain = day.strain
-        if d >= first:
+        if d >= first - dt.timedelta(days=lead):
             out.append(day)
         d += dt.timedelta(days=1)
     return out
