@@ -124,14 +124,12 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 @media (min-width: 1024px) { .section { padding-top: 180px; } }
 .section-head { display: flex; flex-direction: column; gap: 16px; max-width: 780px; }
 
-.features { margin-top: 56px; display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; }
+.features { margin-top: 56px; display: grid; grid-template-columns: minmax(0,1fr); column-gap: 40px; }
 @media (min-width: 720px) { .features { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-@media (min-width: 1080px) { .features { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 24px; } }
-.card { border-radius: 20px; background: var(--surface); box-shadow: var(--card-shadow); outline: 1px solid var(--hairline); padding: 28px; }
-.card .icon { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
-.card .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.card h3 { margin: 22px 0 8px; font-weight: 400; font-size: 22px; letter-spacing: -.45px; }
-.card p { margin: 0; color: var(--body); font-size: 16px; }
+@media (min-width: 1080px) { .features { grid-template-columns: repeat(3, minmax(0,1fr)); } }
+.card { border-top: 1px solid var(--border); padding: 26px 0 30px; }
+.card h3 { margin: 0 0 8px; font-weight: 500; font-size: 19px; letter-spacing: -.3px; }
+.card p { margin: 0; color: var(--body); font-size: 15.5px; line-height: 1.55; }
 .card code { font-family: var(--font-mono); font-size: .86em; padding: 1px 5px; border-radius: 5px; background: var(--surface-2); }
 
 .trends-shot { margin-top: 56px; border-radius: 20px; overflow: hidden; outline: 1px solid var(--hairline); }
@@ -267,47 +265,38 @@ details[open] .pm::after { transform: rotate(0deg); }
     </div>
     <div class="features">
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg></div>
         <h3>Syncs over Bluetooth</h3>
         <p>Downloads the strap's stored history chunk by chunk, saving to SQLite before acknowledging, so an interrupted sync loses nothing.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg></div>
         <h3>Personal recovery &amp; baselines</h3>
         <p><code>offbeat calibrate</code> refits recovery to your WHOOP export (active only if it beats the default on held-back days), and 28-day baselines flag unusual shifts and body strain.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></div>
         <h3>Open-source sleep stages</h3>
         <p>30-second wake, light, deep and REM hypnograms inspired by Walch et al. (2019), trained on open PhysioNet data (ODC-By v1.0) and personalised to your sleep history.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M3 8h18M8 21h8"/></svg></div>
         <h3>Everything in the browser</h3>
         <p><code>offbeat web</code> covers day-to-day use: guided pairing, strap status, syncing, live heart rate streaming, drag-and-drop import, CSV export, and local AI summaries.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V10M18 20V4M6 20v-4"/></svg></div>
         <h3>Offbeat Life metrics</h3>
         <p>VO2 max, Offbeat Age &amp; Pace of Aging, HR zones, calories, intraday stress monitor, sleep coach &amp; debt, workouts, habit journal impact, health monitor, and opt-in cycle insights.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z"/></svg></div>
         <h3>Built for AI agents &amp; MCP</h3>
         <p>Ships with <code>AGENTS.md</code>, <code>offbeat doctor</code>, <code>--json</code> output, and an MCP server (<code>offbeat mcp</code>) for Claude Code, Codex, Gemini CLI and Cursor.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
         <h3>Bring your WHOOP history</h3>
         <p>Drop <code>my_whoop_data_*.zip</code> in the dashboard (or run <code>offbeat import</code>) to bring in years of past nights, workouts and journal entries.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>
         <h3>Your data, your format</h3>
         <p>Plain SQLite, CSV downloads (<code>daily.csv</code> and <code>seconds.csv</code>), and every raw optical (PPG) and motion frame kept so you can recompute anything later.</p>
       </article>
       <article class="card reveal">
-        <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2.5"/></svg></div>
         <h3>Read-only by design</h3>
         <p>Only commands that read data or acknowledge saved history can be sent. Anything that could erase, reboot or reflash the strap is blocked in code.</p>
       </article>
