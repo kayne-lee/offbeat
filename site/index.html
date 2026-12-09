@@ -224,8 +224,8 @@ details[open] .pm::after { transform: rotate(0deg); }
         <a class="pill pill-light" href="#how">Get started</a>
       </div>
       <div class="install">
-        <code><span class="prompt">$ </span>git clone https://github.com/kayne-lee/offbeat &amp;&amp; cd offbeat &amp;&amp; uv sync &amp;&amp; uv run offbeat web --demo</code>
-        <button class="copy" type="button" data-copy="git clone https://github.com/kayne-lee/offbeat && cd offbeat && uv sync && uv run offbeat web --demo">Copy</button>
+        <code><span class="prompt">$ </span>uvx --from git+https://github.com/kayne-lee/offbeat offbeat web --demo</code>
+        <button class="copy" type="button" data-copy="uvx --from git+https://github.com/kayne-lee/offbeat offbeat web --demo">Copy</button>
       </div>
     </div>
 
@@ -326,26 +326,26 @@ details[open] .pm::after { transform: rotate(0deg); }
     </div>
     <div class="how">
       <ol class="steps">
-        <li class="reveal"><h3>Clone, install, and preview</h3><p>Run <code>uv sync</code>, then <code>uv run offbeat web --demo</code> to explore the full dashboard with synthetic data.</p></li>
-        <li class="reveal"><h3>Pair your strap</h3><p>Run <code>uv run offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check strap) — or run <code>uv run offbeat status</code>.</p></li>
+        <li class="reveal"><h3>Install and preview</h3><p>Install globally with <code>uv tool install git+https://github.com/kayne-lee/offbeat</code>, then run <code>offbeat web --demo</code> to explore the dashboard with synthetic data.</p></li>
+        <li class="reveal"><h3>Pair your strap</h3><p>Run <code>offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check strap) — or run <code>offbeat status</code>.</p></li>
         <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>) to move stored history from the strap into your local SQLite database, and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
-        <li class="reveal"><h3>Tune to your body</h3><p>Run <code>uv run offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
+        <li class="reveal"><h3>Tune to your body</h3><p>Run <code>offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
       </ol>
       <div class="backdrop reveal">
         <div class="window">
           <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">offbeat — zsh</span></div>
-<pre class="term"><span class="p">$ </span>uv run offbeat doctor
+<pre class="term"><span class="p">$ </span>offbeat doctor
 <span class="ok">ok</span>   macOS &amp; Python 3.13, database writable, Bluetooth allowed
 
-<span class="p">$ </span>uv run offbeat sync
+<span class="p">$ </span>offbeat sync
 connected to WHOOP 5.0
   42 chunks, 113,040 new records
 <span class="ok">sync complete</span>: 113,040 new records in 96s
 
-<span class="p">$ </span>uv run offbeat calibrate
+<span class="p">$ </span>offbeat calibrate
 <span class="ok">personal recovery active</span>: held-out MAE 8.3 vs default 31.2 pts
 
-<span class="p">$ </span>uv run offbeat web
+<span class="p">$ </span>offbeat web
 offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
 <span class="c"># example output</span></pre>
         </div>
