@@ -132,7 +132,7 @@ export type ImportResult = {
 };
 
 const STALE_404_MSG =
-  "This dashboard server is missing a newer API route (404). Stop `offbeat web` (Ctrl-C) and run `uv run offbeat web` again.";
+  "This dashboard server is missing a newer API route (404). Stop `offbeat web` (Ctrl-C) and start `offbeat web` again.";
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init);

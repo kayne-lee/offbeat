@@ -418,7 +418,7 @@ def test_summary_without_ml_extra_explains(server):
     s = call(base + "/api/summarize")[1]
     assert s["available"] is False
     status, body = call(base + "/api/summarize", "POST", {"days": 7})
-    assert status == 409 and "uv sync --extra ml" in body["error"]
+    assert status == 409 and "offbeat[ml]" in body["error"]
 
 
 def test_summary_runs_in_background(server):

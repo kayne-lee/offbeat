@@ -40,7 +40,7 @@ class Check:
 def check_python() -> Check:
     version = ".".join(map(str, sys.version_info[:3]))
     if sys.version_info < MIN_PYTHON:
-        return Check("python", FAIL, f"Python {version} is too old", "Install Python 3.10+, then run `uv sync`.")
+        return Check("python", FAIL, f"Python {version} is too old", "Install Python 3.10+ and reinstall Offbeat.")
     return Check("python", OK, f"Python {version}")
 
 
@@ -115,7 +115,7 @@ def check_bluetooth(scan_timeout: float, connect: bool, enabled: bool) -> list[C
         return [Check(i, SKIP, "not checked (--no-bluetooth)") for i in ("bluetooth", "strap_visible", "strap_paired")]
     found = run_probe(scan_timeout, connect)
     if found.get("error"):
-        return [Check("bluetooth", FAIL, found["message"], "Fix Bluetooth access, then run `uv run offbeat doctor`."),
+        return [Check("bluetooth", FAIL, found["message"], "Fix Bluetooth access, then run `offbeat doctor`."),
                 Check("strap_visible", SKIP, "needs Bluetooth"), Check("strap_paired", SKIP, "needs Bluetooth")]
     bluetooth = Check("bluetooth", OK, "Bluetooth is available")
     if not found.get("visible"):
@@ -130,11 +130,11 @@ def check_bluetooth(scan_timeout: float, connect: bool, enabled: bool) -> list[C
     if paired is False:
         return [bluetooth, visible,
                 Check("strap_paired", WARN, "this Mac isn't paired with the strap",
-                      "Put the strap on its charger until it flashes blue, then run `uv run offbeat status`.")]
+                      "Put the strap on its charger until it flashes blue, then run `offbeat status`.")]
     if not connect:
         return [bluetooth, visible, Check("strap_paired", SKIP, "not checked (--no-connect)")]
     return [bluetooth, visible, Check("strap_paired", WARN, found.get("message") or "couldn't check pairing",
-                                      "Retry with `uv run offbeat status`.")]
+                                      "Retry with `offbeat status`.")]
 
 
 # --- local files ----------------------------------------------------------------------------------------------
@@ -153,20 +153,20 @@ def check_database(db: str | Path) -> Check:
                      "Move that file aside (it may be your only copy of synced data) or pass another --db.")
     if not info["exists"]:
         return Check("database", WARN, f"{db}: not created yet",
-                     "Run `uv run offbeat sync`, or `uv run offbeat import <WHOOP export .zip>`.")
+                     "Run `offbeat sync`, or `offbeat import <WHOOP export .zip>`.")
     c = info["counts"]
     message = (f"{db}: {c['biometric_records']} strap records, {c['raw_frames']} raw frames, {c['syncs']} syncs, "
                f"{c['whoop_cycles']} imported days, {c['whoop_sleeps']} sleeps, {c['whoop_workouts']} workouts, "
                f"{c['whoop_journal']} journal answers")
     if not c["biometric_records"] and not c["whoop_cycles"]:
         return Check("database", WARN, message,
-                     "Run `uv run offbeat sync`, or `uv run offbeat import <WHOOP export .zip>`.")
+                     "Run `offbeat sync`, or `offbeat import <WHOOP export .zip>`.")
     return Check("database", OK, message)
 
 
 def check_dashboard(static: Path = STATIC) -> Check:
     index = static / "index.html"
-    fix = "Run `npm ci && npm run build` in frontend/ (or restore the committed files with git)."
+    fix = "Reinstall Offbeat (or, in a source checkout, run `npm ci && npm run build` in frontend/)."
     if not index.is_file():
         return Check("dashboard", FAIL, "the dashboard build is missing", fix)
     assets = re.findall(r'(?:src|href)="/static/([^"]+)"', index.read_text(encoding="utf-8"))
@@ -179,7 +179,8 @@ def check_dashboard(static: Path = STATIC) -> Check:
 def check_extra(name: str, modules: tuple[str, ...], used_by: str) -> Check:
     if all(importlib.util.find_spec(m) for m in modules):
         return Check(f"extra_{name}", OK, f"installed (used by {used_by})")
-    return Check(f"extra_{name}", SKIP, f"not installed (only needed for {used_by})", f"uv sync --extra {name}")
+    return Check(f"extra_{name}", SKIP, f"not installed (only needed for {used_by})",
+                 f"Install with `pip install 'offbeat[{name}]'` (or `uv tool install 'offbeat[{name}]'`).")
 
 
 # --- the command ----------------------------------------------------------------------------------------------
@@ -198,6 +199,18 @@ def report(checks: list[Check]) -> dict:
     return document("doctor", ok=not any(c.status == FAIL for c in checks), checks=[asdict(c) for c in checks])
 
 
+def _next_step(checks: list[Check]) -> str:
+    by_id = {c.id: c for c in checks}
+    first_fail = next((c for c in checks if c.status == FAIL and c.fix), None)
+    if first_fail:
+        return first_fail.fix
+    if by_id.get("strap_paired") and by_id["strap_paired"].status == WARN:
+        return "Put your strap on its charger until it flashes blue, then run `offbeat status`."
+    if by_id.get("database") and by_id["database"].status == WARN:
+        return "Run `offbeat web --demo` to preview the dashboard, or `offbeat sync` / `offbeat import <zip>`."
+    return "Run `offbeat web` to open the dashboard, or `offbeat report` in the terminal."
+
+
 def format_checks(checks: list[Check]) -> str:
     lines = []
     for c in checks:
@@ -206,6 +219,7 @@ def format_checks(checks: list[Check]) -> str:
             lines.append(f"{'':<4}  {'':<13}  fix: {c.fix}")
     failures = sum(c.status == FAIL for c in checks)
     lines.append(f"\n{failures} problem(s) block use." if failures else "\nNothing blocks use.")
+    lines.append(f"Next step: {_next_step(checks)}")
     return "\n".join(lines)
 
 
