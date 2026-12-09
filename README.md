@@ -1,11 +1,17 @@
 # Offbeat
 
+[![CI](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml/badge.svg)](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#compatibility)
+
 **Website:** [getoffbeat.vercel.app](https://getoffbeat.vercel.app/)
 
 Keep using your **WHOOP 5.0 / MG** strap after the membership ends. Offbeat syncs the strap to your Mac over
-Bluetooth, stores everything in a local SQLite database, and works out sleep, HRV, resting heart rate, recovery
-and strain on your machine. No account, no subscription, no cloud. You can bring in the history WHOOP lets you
-export, browse it all in a local dashboard, and hand it to a local Hugging Face model for a written summary.
+Bluetooth, stores everything in a local SQLite database, and works out sleep, sleep stages, HRV, resting heart rate,
+recovery, strain, VO₂ max, Offbeat Age, stress, and habit impact on your machine. No account, no subscription, no
+cloud. You can bring in the history WHOOP lets you export, browse it all in a local dashboard, connect an AI agent
+over MCP, or hand it to a local Hugging Face model for a written summary.
 
 <picture>
   <source srcset="site/assets/dashboard-dark.webp" media="(prefers-color-scheme: dark)">
@@ -51,8 +57,13 @@ and repeat step 2.
 ```bash
 uv run offbeat status       # battery, firmware, hours of unsynced data
 uv run offbeat sync         # download history from the strap
-uv run offbeat report       # last 7 days in the terminal
+uv run offbeat report       # last 7 days in the terminal (--period weekly|monthly for rollups)
 uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
+uv run offbeat life         # Health Monitor, VO2 max, Offbeat Age, Stress, Sleep Coach, HR zones & calories
+uv run offbeat profile      # local age/sex/height/weight/wake-time profile for Life metrics
+uv run offbeat workouts     # auto-detected & imported workouts (--set-label ID LABEL to rename)
+uv run offbeat journal      # log habits (yes/no) and estimate next-day impact with 95% CIs
+uv run offbeat cycle status # opt-in menstrual cycle & skin-temp shift insights
 uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
 uv run offbeat calibrate    # tune recovery to your imported WHOOP export
 uv run offbeat live         # live heart rate
@@ -205,6 +216,17 @@ days, query the database, import an export and sync the strap.
 | Strain | Exponentially weighted minutes above 94 bpm (wearable5.0's model). Reads low on weight-training days |
 | Steps, max HR | From the per-second records |
 | Sleep stages (wake, light, deep, REM) | 30-second hypnogram from R-R heart rate, dynamic acceleration and time since sleep onset; personalised to your WHOOP sleep history when available |
+| Health Monitor | 5 vitals (HRV, resting HR, skin temp, SpO₂, respiratory rate) checked against your rolling 28-day normal |
+| VO₂ max & Offbeat Age | Non-exercise VO₂ max estimate (Uth 2004 / Tanaka 2001) + transparent biological-age offset and Pace of Aging from published mortality hazard ratios |
+| Stress Monitor & Strain Coach | Intraday 0–3 physiological stress (HR/HRV vs baseline, excluding physical activity) and daily strain target from recovery |
+| HR Zones, Calories & Workouts | Karvonen/HRmax 5-zone minutes, Mifflin–St Jeor BMR + Keytel HR active calories, and auto-detected strap workouts |
+| Sleep Coach & Habit Journal | Rolling sleep debt, bedtime planner (peak / perform / get by), and OLS habit-impact regression with 95% confidence intervals |
+| Reports & Cycle Insights | Weekly/monthly rollups (`report --period`) and opt-in cycle phase & skin-temperature shift tracking (`cycle`) |
+
+<picture>
+  <source srcset="site/assets/life-dark.webp" media="(prefers-color-scheme: dark)">
+  <img src="site/assets/life-light.webp" alt="Offbeat Life showing Health Monitor, VO2 max, Offbeat Age, Stress Monitor, Sleep Coach and Habit Journal (demo data)">
+</picture>
 
 WHOOP computes its official scores on its servers, so nobody outside WHOOP has the exact formulas. The
 [wearable5.0](https://github.com/LeonardSEO/wearable5.0) project fitted these against WHOOP's own numbers for one
@@ -237,7 +259,12 @@ estimates 30-second sleep stages (`wake`, `light`, `deep`, `rem`), populates nig
   [ODC Attribution License (ODC-By v1.0)](https://opendatacommons.org/licenses/by/1-0/). See
   [`src/offbeat/models/SLEEP_STAGES_LICENSE.md`](src/offbeat/models/SLEEP_STAGES_LICENSE.md) for full licence notes.
 - **Evaluation (31-subject Leave-One-Subject-Out cross-validation, 26,766 PSG epochs).** Every model, scaler and
-  HMM transition matrix is fitted strictly on the 30 training subjects and scored on the held-out subject:
+  HMM transition matrix is fitted strictly on the 30 training subjects and scored on the held-out subject: the shipped
+  3×MLP `(32, 16)` + HMM achieves **68.7% accuracy** *(median 69.9%)*, **Cohen's κ = 0.477**, and **Macro-F1 = 0.617**
+  (vs. 55.2% / κ = 0.000 majority-class baseline).
+
+  <details>
+  <summary>Detailed 31-subject LOSO cross-validation tables &amp; confusion matrix</summary>
 
   | Model | Accuracy | Cohen's κ | Macro-F1 |
   |---|---:|---:|---:|
@@ -262,6 +289,8 @@ estimates 30-second sleep stages (`wake`, `light`, `deep`, `rem`), populates nig
   | **Light** | 302 | 11,549 | 1,371 | 1,549 |
   | **Deep** | 7 | 1,433 | 2,115 | 130 |
   | **REM** | 50 | 1,900 | 120 | 3,813 |
+
+  </details>
 
 - **Personalisation.** When you have at least 7 imported non-nap nights from `offbeat import`, Offbeat computes your
   empirical stage proportions (shrunk toward the population prior with a 10-night pseudo-count) and adjusts the
@@ -297,6 +326,31 @@ The protocol decoder in [`src/offbeat/whoop5`](src/offbeat/whoop5) is vendored u
 [LeonardSEO/wearable5.0](https://github.com/LeonardSEO/wearable5.0) (MIT). Credit also to
 [b-nnett/goose](https://github.com/b-nnett/goose) and [ryanbr/noop](https://github.com/ryanbr/noop), whose
 reverse-engineering work that library builds on.
+
+## Compatibility
+
+| Target | Status | Notes |
+|---|---|---|
+| **WHOOP 5.0 / MG** | Supported (alpha) | Tested over Bluetooth on macOS; please open a compatibility report with your firmware version |
+| **WHOOP 4.0** | Not supported | Uses a different Bluetooth protocol |
+| **macOS (Apple Silicon & Intel)** | Supported | CoreBluetooth via `bleak`; tested on Python 3.10–3.13 |
+| **Linux / Windows** | Experimental / untested | `bleak` is cross-platform, but pairing and default DB paths are currently macOS-focused ([#39](https://github.com/kayne-lee/offbeat/issues/39)) |
+
+## FAQ
+
+- **Does it work with WHOOP 4.0?** No — WHOOP 4.0 uses a different BLE protocol. Offbeat targets WHOOP 5.0 / MG.
+- **Can I use Offbeat alongside the official WHOOP app?** Not simultaneously. The strap talks to one paired device at a time and deletes history once acknowledged, so whichever app syncs first gets the data.
+- **Will using Offbeat affect my WHOOP account?** Offbeat never talks to WHOOP's servers, never sends credentials, and only sends read and acknowledge commands over local Bluetooth to hardware you own. See [DISCLAIMER.md](DISCLAIMER.md).
+- **Does it work on Linux or Windows?** Not officially yet — macOS is the only verified platform today, though Linux (BlueZ / Raspberry Pi hub) and Windows support are on the roadmap.
+- **What happens to data on the strap when I sync?** Offbeat writes each chunk to SQLite *before* acknowledging it, and the strap frees that chunk once acknowledged. Always sync into your real database, never a throwaway `/tmp` file.
+
+## Roadmap
+
+Open hardware and product work is tracked in [GitHub Issues](https://github.com/kayne-lee/offbeat/issues) and [docs/ble-research.md](docs/ble-research.md), including:
+
+- **Packaging & zero-install demo:** PyPI (`uvx offbeat`), Homebrew tap, `npx` launcher ([#28](https://github.com/kayne-lee/offbeat/issues/28)), and a hosted interactive demo ([#29](https://github.com/kayne-lee/offbeat/issues/29)).
+- **Daily-driver comfort:** macOS `launchd` background auto-sync & SQLite backups ([#38](https://github.com/kayne-lee/offbeat/issues/38)), plus expanded MCP tools for Offbeat Life ([#37](https://github.com/kayne-lee/offbeat/issues/37)).
+- **Hardware & ecosystem:** Haptic smart alarm (`SET_ALARM_TIME`), MG ECG strip capture, Linux/Windows BLE support, and TCX / Apple Health exports ([#39](https://github.com/kayne-lee/offbeat/issues/39)).
 
 ## Caveats
 

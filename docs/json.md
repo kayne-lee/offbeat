@@ -1,12 +1,13 @@
 # `--json` output
 
-`doctor`, `status`, `sync`, `report` and `import` accept `--json`. Stdout is then exactly one line holding one JSON
-object; anything else goes to stderr. A mistake in the arguments themselves is reported by the usual usage message
-on stderr, with no document.
+`doctor`, `status`, `sync`, `report` and `import` emit a versioned single-line JSON envelope (`schema_version: 1`).
+Additional analytics and Life commands (`calibrate`, `profile`, `life`, `workouts`, `journal`, `cycle`, and
+`report --period weekly|monthly`) also accept `--json` and emit their domain JSON object directly. Anything else goes
+to stderr. A mistake in the arguments themselves is reported by the usual usage message on stderr, with no document.
 
-Current `schema_version`: **1**. Within a version, keys may be added; they are not removed, renamed or retyped.
+Current envelope `schema_version`: **1**. Within a version, keys may be added; they are not removed, renamed or retyped.
 
-## Every document
+## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`)
 
 | Key | Type | |
 |---|---|---|
@@ -85,3 +86,52 @@ Messages are for reading, not parsing. They contain counts, never health values.
 
 `counts`: `{cycles, sleeps, workouts, journal}` (rows read from the export) or `null` on error.
 `first_date`, `last_date`: `YYYY-MM-DD` or null.
+
+---
+
+## Direct JSON commands (`calibrate`, `profile`, `life`, `workouts`, `journal`, `cycle`, `report --period`)
+
+These commands print their JSON object directly (pretty-printed) without the `schema_version` envelope.
+
+### `calibrate`
+
+Returns the fitted personal recovery model status and validation metrics: `active` (bool), `n_total`, `n_train`,
+`n_val`, `val_mae_personal`, `val_mae_default`, `val_r_personal`, `val_r_default`, `rhr_offset`, `hrv_scale`,
+`coefficients`, and `reason`.
+
+### `profile`
+
+Returns the local user profile: `birth_year`, `effective_age`, `sex`, `height_cm`, `weight_kg`, `bmi`, `bmr_kcal`,
+`max_hr`, `sleep_baseline_h`, `wake_time`, `cycle_tracking`, and `empty` (bool).
+
+### `life`
+
+Returns the full Offbeat Life overview for `date`:
+- `health_monitor`: `status_summary`, `vitals` (list of 5 vitals with `value`, `baseline`, `status`), `flags`
+- `vo2_max`: `available`, `value`, `category`, `delta_30d`, `method_note`
+- `healthspan`: `available`, `offbeat_age`, `chronological_age`, `age_offset_years`, `pace_of_aging`, `factors`
+- `strain_target`, `calories`, `hr_zones`, `stress`, `sleep_coach`, `workouts`, `reports`, `cycle`
+
+### `report --period weekly|monthly`
+
+Returns a period rollup: `period`, `start_date`, `end_date`, `previous_start`, `previous_end`, `days_with_data`,
+`recovery_zones` (`{green, yellow, red}`), `metrics` (each with `current`, `previous`, `delta`), and `disclaimer`.
+
+### `workouts`
+
+- Default: list of detected and imported workouts (`id`, `date`, `start`, `end`, `duration_min`, `avg_hr`, `max_hr`,
+  `strain`, `calories_kcal`, `label`, `source`).
+- With `--set-label ID LABEL`: `{"workout_id", "label"}`.
+
+### `journal`
+
+- `journal log BEHAVIOR yes|no`: `{"date", "behavior", "label", "value", "notes", "source"}`.
+- `journal list`: `{"entries": [...], "catalog": [...]}`.
+- `journal impact`: `{"behaviors": [...], "min_group_n", "min_total_n", "disclaimer"}` with next-day OLS effect
+  estimates and 95% confidence intervals (`recovery`, `hrv_ms`, `asleep_h`).
+
+### `cycle`
+
+- `cycle status`: `enabled`, `available`, `cycle_day`, `phase`, `phase_note`, `last_period_start`, `avg_cycle_length`,
+  `predicted_next_period`, `temp_shift_date`, `follicular_temp_c`, `latest_temp_c`, `disclaimer`.
+- `cycle log YYYY-MM-DD`: `{"start_date", "notes"}`.
