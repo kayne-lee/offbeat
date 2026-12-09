@@ -301,6 +301,12 @@ def _handler(app: App):
             host = (self.headers.get("Host") or "").strip().lower()
             return host in _allowed_hosts(self.server.server_address)
 
+        def _write_body(self, body: bytes) -> None:
+            try:
+                self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # browser closed the connection or aborted an in-flight request
+
         def _json(self, obj, status: int = 200) -> None:
             body = json.dumps(obj).encode()
             self.send_response(status)
@@ -309,7 +315,7 @@ def _handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self._security_headers()
             self.end_headers()
-            self.wfile.write(body)
+            self._write_body(body)
 
         def _text(self, text: str, status: int) -> None:
             body = text.encode()
@@ -318,7 +324,7 @@ def _handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self._security_headers()
             self.end_headers()
-            self.wfile.write(body)
+            self._write_body(body)
 
         def _file(self, path: Path) -> None:
             if not path.is_file():
@@ -330,7 +336,7 @@ def _handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self._security_headers()
             self.end_headers()
-            self.wfile.write(body)
+            self._write_body(body)
 
         def do_GET(self) -> None:
             if not self._valid_host():
@@ -440,7 +446,10 @@ def _handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self._security_headers()
             self.end_headers()
-            req.write(self.wfile, app.db)
+            try:
+                req.write(self.wfile, app.db)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # browser cancelled the download
 
         def _live_events(self) -> None:
             """Server-Sent Events: the live session's state, then each reading, until it stops."""
