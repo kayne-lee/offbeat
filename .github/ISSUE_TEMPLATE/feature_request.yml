@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an improvement to Offbeat
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What are you trying to do that Offbeat doesn't support or makes harder than it should be?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should it work in the CLI, API, or dashboard?

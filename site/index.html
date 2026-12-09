@@ -3,12 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Offbeat</title>
+<title>Offbeat — Use your WHOOP 5.0 / MG strap without a subscription</title>
 <meta name="description" content="Keep using your WHOOP 5.0 or MG strap without a membership. Offbeat syncs over Bluetooth to your Mac and computes sleep stages, HRV, personal recovery, VO2 max, Offbeat Age, stress, and more locally. Open source.">
 <meta name="color-scheme" content="light dark">
-<meta property="og:title" content="Offbeat">
-<meta property="og:description" content="Your WHOOP strap, your Mac, no subscription. Sleep stages, personal recovery, Offbeat Life metrics, full web app and MCP agent support. Open source.">
-<meta property="og:image" content="assets/dashboard-light.webp">
+<link rel="canonical" href="https://getoffbeat.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://getoffbeat.vercel.app/">
+<meta property="og:title" content="Offbeat — Use your WHOOP 5.0 / MG strap without a subscription">
+<meta property="og:description" content="Your WHOOP strap, your Mac, no subscription. Sleep stages, personal recovery, VO2 max, Offbeat Age, full local web app and MCP agent support. Open source.">
+<meta property="og:image" content="https://getoffbeat.vercel.app/assets/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Offbeat local health dashboard showing recovery, sleep stages, HRV, strain, and heart rate">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Offbeat — Use your WHOOP 5.0 / MG strap without a subscription">
+<meta name="twitter:description" content="Your WHOOP 5.0 / MG strap on your Mac over Bluetooth. No account, no subscription, no cloud. Open source.">
+<meta name="twitter:image" content="https://getoffbeat.vercel.app/assets/og-card.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23000'/%3E%3Cpath d='M4 13h3.5l2-5 3 9 2-6 1.5 2H20' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 @font-face { font-family: "DM Sans"; font-weight: 400 500; font-display: swap; src: url("assets/DMSans-latin.woff2") format("woff2"); }
@@ -240,7 +251,7 @@ details[open] .pm::after { transform: rotate(0deg); }
 
     <div class="figures">
       <div class="figure reveal"><div class="n">0</div><p>accounts, servers or subscriptions</p></div>
-      <div class="figure reveal"><div class="n">14<small>+</small></div><p>WHOOP Life-equivalent metrics computed locally in pure Python</p></div>
+      <div class="figure reveal"><div class="n">14<small>+</small></div><p>health, sleep &amp; longevity metrics computed locally in pure Python</p></div>
       <div class="figure reveal"><div class="n">~3<small>weeks</small></div><p>of data the strap holds, so syncing weekly loses nothing</p></div>
       <div class="figure reveal"><div class="n">100<small>%</small></div><p>of your data stays on your Mac, in plain SQLite</p></div>
     </div>
@@ -330,7 +341,7 @@ details[open] .pm::after { transform: rotate(0deg); }
       <ol class="steps">
         <li class="reveal"><h3>Clone, install, and preview</h3><p>Run <code>uv sync</code>, then <code>uv run offbeat web --demo</code> to explore the full dashboard with synthetic data.</p></li>
         <li class="reveal"><h3>Pair your strap</h3><p>Run <code>uv run offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check strap) — or run <code>uv run offbeat status</code>.</p></li>
-        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>), and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
+        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>) to move stored history from the strap into your local SQLite database, and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
         <li class="reveal"><h3>Tune to your body</h3><p>Run <code>uv run offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
       </ol>
       <div class="backdrop reveal">
@@ -431,8 +442,8 @@ offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
       <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat#readme">Read the README</a>
     </div>
     <div class="footer-small">
-      <span>Unofficial and not affiliated with WHOOP, Inc. Not a medical device. The scores are estimates.</span>
-      <span>MIT licensed · <a href="https://github.com/kayne-lee/offbeat">github.com/kayne-lee/offbeat</a></span>
+      <span>Unofficial and not affiliated with WHOOP, Inc. Not a medical device. The scores are estimates. <a href="https://github.com/kayne-lee/offbeat/blob/main/DISCLAIMER.md">Read disclaimer</a>.</span>
+      <span><a href="https://github.com/kayne-lee/offbeat/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/kayne-lee/offbeat">github.com/kayne-lee/offbeat</a></span>
     </div>
   </div>
 </footer>

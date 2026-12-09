@@ -1,0 +1,55 @@
+name: Strap & firmware compatibility report
+description: Report how Offbeat behaves with your WHOOP 5.0 / MG strap and firmware version
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping build Offbeat's compatibility matrix!
+        **Privacy reminder:** Do not attach health metrics, SQLite databases, CSVs, or WHOOP exports.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Strap model
+      options:
+        - WHOOP 5.0
+        - WHOOP MG
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Shown by `offbeat status`
+      placeholder: "e.g. 50.x.x.x"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: macOS version & Mac model
+      placeholder: "e.g. macOS 15.2, M3 MacBook Pro"
+    validations:
+      required: true
+  - type: checkboxes
+    id: results
+    attributes:
+      label: What worked?
+      options:
+        - label: Pairing & `offbeat status`
+        - label: History download (`offbeat sync`)
+        - label: Sleep / HRV / Recovery metrics (`offbeat report` or `offbeat web`)
+        - label: Live heart rate (`offbeat live`)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or errors
+      description: Anything unexpected, or paste `offbeat doctor` output.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I confirm this report contains no personal health data, databases, or WHOOP exports.
+          required: true
