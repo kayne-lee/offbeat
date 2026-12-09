@@ -5,7 +5,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#compatibility)
 
-**Website:** [getoffbeat.vercel.app](https://getoffbeat.vercel.app/)
+**Website:** [getoffbeat.vercel.app](https://getoffbeat.vercel.app/) · **Live demo:** [getoffbeat.vercel.app/demo](https://getoffbeat.vercel.app/demo/)
 
 Keep using your **WHOOP 5.0 / MG** strap after the membership ends. Offbeat syncs the strap to your Mac over
 Bluetooth, stores everything in a local SQLite database, and works out sleep, sleep stages, HRV, resting heart rate,

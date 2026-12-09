@@ -1,4 +1,5 @@
 import type { StrapOp, SyncState } from "../api";
+import { IS_STATIC_DEMO } from "../staticDemo";
 import { ago, isNum } from "../format";
 import { busyNote } from "./Strap";
 import { Mark } from "./Window";
@@ -73,11 +74,24 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
           <a href="#strap">Strap</a>
           <a href="#data">Data</a>
         </nav>
-        <button className={cls} type="button" onClick={onSync} disabled={demo || running || !!blocked}
-          title={blocked ?? tip} aria-describedby={sync?.error && !running ? "sync-error-hint" : undefined}>
-          <span className="sync-dot" aria-hidden="true" />
-          <span>{label}</span>
-        </button>
+        {demo ? (
+          IS_STATIC_DEMO ? (
+            <a className="pill pill-dark" href="https://github.com/kayne-lee/offbeat" title="Install Offbeat locally to connect your strap">
+              <span>Get Offbeat</span>
+            </a>
+          ) : (
+            <a className="pill pill-dark" href="#strap" title="Try simulated strap status & live heart rate in demo mode">
+              <span className="sync-dot" aria-hidden="true" />
+              <span>Demo · Try strap</span>
+            </a>
+          )
+        ) : (
+          <button className={cls} type="button" onClick={onSync} disabled={running || !!blocked}
+            title={blocked ?? tip} aria-describedby={sync?.error && !running ? "sync-error-hint" : undefined}>
+            <span className="sync-dot" aria-hidden="true" />
+            <span>{label}</span>
+          </button>
+        )}
         {sync?.error && !running && <span id="sync-error-hint" className="visually-hidden">The last sync failed. See Your strap for what to do.</span>}
       </div>
     </header>

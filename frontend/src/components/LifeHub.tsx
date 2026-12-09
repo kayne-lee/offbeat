@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type LifeOverview, type PeriodReport, type StressPoint, type UserProfile } from "../api";
+import { IS_STATIC_DEMO } from "../staticDemo";
 import { fmtH } from "../format";
 import { useReveal } from "../hooks";
 import { Window } from "./Window";
@@ -647,7 +648,7 @@ export function LifeHub({
                                 <button
                                   type="button"
                                   className="life-btn-sm"
-                                  disabled={demo}
+                                  disabled={demo && !IS_STATIC_DEMO}
                                   onClick={() => { setEditingWid(w.id); setEditLabel(w.label); }}
                                 >
                                   Rename
@@ -668,7 +669,11 @@ export function LifeHub({
                 <div className="life-card life-wide">
                   <div className="life-card-head">
                     <h3>Daily Journal · {life.date}</h3>
-                    {demo && <span className="sub mono">Editing disabled in demo mode</span>}
+                    {demo && (
+                      <span className="sub mono">
+                        {IS_STATIC_DEMO ? "Demo · changes aren't saved" : "Editing disabled in demo mode"}
+                      </span>
+                    )}
                   </div>
                   <div className="life-habits">
                     {life.journal.impact.catalog.map((b) => {
@@ -679,7 +684,7 @@ export function LifeHub({
                           <div className="life-habit-btns">
                             <button
                               type="button"
-                              disabled={demo}
+                              disabled={demo && !IS_STATIC_DEMO}
                               className={`life-btn-sm ${val === true ? "is-yes" : ""}`}
                               onClick={() => handleJournal(b.key, true)}
                             >
@@ -687,7 +692,7 @@ export function LifeHub({
                             </button>
                             <button
                               type="button"
-                              disabled={demo}
+                              disabled={demo && !IS_STATIC_DEMO}
                               className={`life-btn-sm ${val === false ? "is-no" : ""}`}
                               onClick={() => handleJournal(b.key, false)}
                             >
@@ -712,9 +717,9 @@ export function LifeHub({
                       placeholder="Log custom behavior (e.g. creatine, stretching)…"
                       value={customHabit}
                       onChange={(e) => setCustomHabit(e.target.value)}
-                      disabled={demo}
+                      disabled={demo && !IS_STATIC_DEMO}
                     />
-                    <button type="submit" className="life-btn-sm" disabled={demo || !customHabit.trim()}>
+                    <button type="submit" className="life-btn-sm" disabled={(demo && !IS_STATIC_DEMO) || !customHabit.trim()}>
                       Log Yes
                     </button>
                   </form>
