@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a bug in Offbeat CLI, Bluetooth sync, scoring, or dashboard
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Never paste your SQLite database, CSV exports, WHOOP export zip, or `offbeat report --json` output into an issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `offbeat ...`
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: macOS version, Python version, strap model & firmware (if relevant)
+      placeholder: "macOS 15.2 (Apple Silicon), Python 3.13, WHOOP 5.0 fw 50.x"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`offbeat doctor` output (optional)"
+      description: "`offbeat doctor` reports counts and status only — never health metrics."
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I confirm this report contains no personal health data, databases, or WHOOP exports.
+          required: true
