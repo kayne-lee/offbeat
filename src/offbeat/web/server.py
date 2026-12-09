@@ -272,6 +272,16 @@ def _baseline(rows: list[dict]) -> dict:
     return out
 
 
+def _allowed_hosts(server_address: tuple) -> set[str]:
+    """Host header values accepted for this local server (guards against DNS rebinding)."""
+    host, port = str(server_address[0]).lower(), int(server_address[1])
+    hosts = {"127.0.0.1", "localhost", "[::1]"} if host in ("127.0.0.1", "localhost", "::1", "") else {host}
+    allowed = {f"{h}:{port}" for h in hosts}
+    if port == 80:
+        allowed |= hosts
+    return allowed
+
+
 def _handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "offbeat"
@@ -279,12 +289,22 @@ def _handler(app: App):
         def log_message(self, *args) -> None:  # keep the terminal quiet
             pass
 
+        def _security_headers(self) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+
+        def _valid_host(self) -> bool:
+            host = (self.headers.get("Host") or "").strip().lower()
+            return host in _allowed_hosts(self.server.server_address)
+
         def _json(self, obj, status: int = 200) -> None:
             body = json.dumps(obj).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self._security_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -293,6 +313,7 @@ def _handler(app: App):
             self.send_response(status)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self._security_headers()
             self.end_headers()
             self.wfile.write(body)
 
@@ -304,10 +325,13 @@ def _handler(app: App):
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(body)))
+            self._security_headers()
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self) -> None:
+            if not self._valid_host():
+                return self._json({"error": "forbidden host"}, 403)
             url = urlparse(self.path)
             q = parse_qs(url.query)
             try:
@@ -390,8 +414,11 @@ def _handler(app: App):
 
         def _same_origin(self) -> bool:
             """Only the page itself may change anything, not some other site the browser has open."""
+            if not self._valid_host():
+                return False
+            allowed = _allowed_hosts(self.server.server_address)
             origin = self.headers.get("Origin")
-            if origin and urlparse(origin).netloc != self.headers.get("Host"):
+            if origin and urlparse(origin).netloc.lower() not in allowed:
                 return False
             return self.headers.get("Sec-Fetch-Site") not in ("cross-site", "same-site")
 
@@ -408,6 +435,7 @@ def _handler(app: App):
             self.send_header("Content-Type", "text/csv; charset=utf-8")
             self.send_header("Content-Disposition", f'attachment; filename="{req.filename}"')
             self.send_header("Cache-Control", "no-store")
+            self._security_headers()
             self.end_headers()
             req.write(self.wfile, app.db)
 
@@ -418,6 +446,7 @@ def _handler(app: App):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-store")
+                self._security_headers()
                 self.end_headers()
 
                 def send(event: dict) -> None:
@@ -446,6 +475,10 @@ def _handler(app: App):
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if not self._valid_host():
+                if path == "/api/import":
+                    self.close_connection = True
+                return self._json({"error": "forbidden host"}, 403)
             if path not in POST_ROUTES:
                 if path.startswith("/api/"):
                     return self._json({"error": NOT_FOUND_API_MSG, "code": "not_found"}, 404)

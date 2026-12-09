@@ -10,10 +10,9 @@ import zipfile
 from pathlib import Path
 from typing import BinaryIO
 
-from ..whoop_export import FILES, ExportError, import_export, read_export
+from ..whoop_export import FILES, MAX_UNZIPPED, ExportError, ExportSizeError, import_export, read_export
 
 MAX_UPLOAD = 50 * 1024 * 1024      # a year of WHOOP export is a few MB
-MAX_UNZIPPED = 300 * 1024 * 1024   # guards against zip bombs: the CSVs we read, uncompressed
 ZIP_TYPES = {"", "application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream",
              "multipart/x-zip"}
 
@@ -93,14 +92,16 @@ def import_upload(path: Path, store=None) -> dict:
     validate_zip(path)
     try:
         if store is None:
-            data = read_export(path)
+            data = read_export(path, max_unzipped=MAX_UNZIPPED)
             counts = {FILES[name][0]: len(rows) for name, rows in data.items()}
             starts = sorted(r["Cycle start time"][:10] for r in data["physiological_cycles.csv"]
                             if r.get("Cycle start time"))
             first, last = (starts[0], starts[-1]) if starts else (None, None)
         else:
-            result = import_export(store, path)
+            result = import_export(store, path, max_unzipped=MAX_UNZIPPED)
             counts, first, last = result.counts, result.first, result.last
+    except ExportSizeError as e:
+        raise UploadError(str(e), 413) from None
     except ExportError as e:
         raise UploadError(str(e)) from None
     except (UnicodeDecodeError, zipfile.BadZipFile, KeyError) as e:
