@@ -30,10 +30,9 @@
   --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --bg: #fbfbfb; --fg: #000; --body: #4d4d4d; --muted: #808080; --border: #ebebeb; --hairline: rgba(0,0,0,.06);
   --surface: #fff; --surface-2: #f5f5f5; --titlebar: linear-gradient(#fafafa, #f2f2f2);
-  --accent: #3478f6; --accent-soft: rgba(52,120,246,.12); --green: #34c759;
+  --accent: #3478f6; --green: #34c759;
   --glass: rgba(251,251,251,.72); --pill-bg: #1d1d1f; --pill-fg: #fff;
-  --window-shadow: inset 0 1px 0 #fff, 0 32px 80px -32px rgba(30,45,80,.4), 0 2px 6px rgba(15,23,42,.06);
-  --card-shadow: inset 0 1px 0 hsla(0,0%,100%,.95), 0 24px 60px -28px rgba(15,23,42,.28), 0 2px 4px rgba(15,23,42,.04);
+  --window-shadow: inset 0 1px 0 #fff, 0 24px 60px -28px rgba(15,23,42,.24), 0 2px 6px rgba(15,23,42,.06);
   --term-bg: #fff; --term-fg: #1d1d1f; --term-dim: #8a8a8f; --term-ok: #1f8f3a;
   --page: 1200px; --ease: cubic-bezier(.22,1,.36,1);
 }
@@ -41,10 +40,9 @@
   :root:not([data-theme="light"]) {
     --bg: rgb(12,13,16); --fg: rgb(246,247,249); --body: #dadada; --muted: rgb(150,156,168); --border: rgb(40,43,49);
     --hairline: rgba(255,255,255,.07); --surface: #17191d; --surface-2: rgb(26,28,32); --titlebar: linear-gradient(#26282d, #202226);
-    --accent: #5aadff; --accent-soft: rgba(90,173,255,.16); --green: #30d158;
+    --accent: #5aadff; --green: #30d158;
     --glass: rgba(12,13,16,.7); --pill-bg: #f4f4f4; --pill-fg: #000;
-    --window-shadow: inset 0 1px 0 hsla(0,0%,100%,.08), 0 32px 80px -32px rgba(0,0,0,.8), 0 2px 6px rgba(0,0,0,.3);
-    --card-shadow: inset 0 1px 0 hsla(0,0%,100%,.06), 0 24px 60px -28px rgba(0,0,0,.7), 0 2px 4px rgba(0,0,0,.3);
+    --window-shadow: inset 0 1px 0 hsla(0,0%,100%,.08), 0 24px 60px -28px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.3);
     --term-bg: #17191d; --term-fg: #e8e8ea; --term-dim: #7d828c; --term-ok: #30d158;
   }
 }
@@ -149,11 +147,8 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .note-box { margin-top: 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); font-size: 14.5px; color: var(--body); }
 .note-box strong { color: var(--fg); font-weight: 500; }
 
-.backdrop { position: relative; border-radius: 20px; padding: 16px; overflow: hidden; background: linear-gradient(160deg, #e7e3f1 0%, #eef0f4 50%, #dfe9ef 100%); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .backdrop { background: linear-gradient(160deg, #1e1b29 0%, #14161a 55%, #16212a 100%); } }
-.backdrop::before { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgba(127,127,127,.18) 1px, transparent 1.2px);
-  background-size: 14px 14px; -webkit-mask-image: linear-gradient(180deg, #000, transparent 85%); mask-image: linear-gradient(180deg, #000, transparent 85%); }
-@media (min-width: 768px) { .backdrop { padding: 40px; } }
+.backdrop { position: relative; border-radius: 20px; padding: 16px; background: var(--surface-2); outline: 1px solid var(--hairline); }
+@media (min-width: 768px) { .backdrop { padding: 32px; } }
 .window { position: relative; border-radius: 14px; background: var(--term-bg); box-shadow: var(--window-shadow); outline: 1px solid var(--hairline); overflow: hidden; }
 .titlebar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 16px; background: var(--titlebar); border-bottom: 1px solid var(--border); }
 .lights { display: inline-flex; gap: 8px; }
