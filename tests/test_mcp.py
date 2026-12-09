@@ -200,4 +200,4 @@ def test_without_the_extra_the_command_says_how_to_get_it(tmp_path, capsys, monk
     monkeypatch.delitem(sys.modules, "offbeat.mcp_server")
     monkeypatch.setitem(sys.modules, "mcp.server", None)
     assert main(["--db", str(tmp_path / "t.db"), "mcp"]) == 2
-    assert "uv sync --extra mcp" in capsys.readouterr().err
+    assert "offbeat[mcp]" in capsys.readouterr().err

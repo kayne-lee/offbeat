@@ -20,6 +20,45 @@ jobs:
       - run: uv run pytest -q  # the core package, without optional extras
       - run: uv run --extra mcp pytest -q
 
+  test-macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync
+      - run: uv run pytest -q
+      - run: uv run --extra mcp pytest -q
+
+  wheel:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv build
+      - name: Verify wheel bundles dashboard assets and sleep-stage model
+        run: |
+          uv run python -c "
+          import glob, zipfile
+          whl = glob.glob('dist/offbeat-*.whl')[0]
+          names = set(zipfile.ZipFile(whl).namelist())
+          assert 'offbeat/web/static/index.html' in names, 'missing static/index.html'
+          assert 'offbeat/models/sleep_stages.json' in names, 'missing sleep_stages.json'
+          print('Wheel verified:', whl, len(names), 'files')
+          "
+      - name: Smoke-test installed wheel in isolated venv
+        run: |
+          uv venv /tmp/offbeat-smoke
+          uv pip install --python /tmp/offbeat-smoke/bin/python dist/offbeat-*.whl
+          /tmp/offbeat-smoke/bin/offbeat --version
+          /tmp/offbeat-smoke/bin/offbeat doctor --no-bluetooth --json | grep '"ok": true'
+
   dashboard:
     runs-on: ubuntu-latest
     steps:

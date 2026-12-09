@@ -17,7 +17,7 @@ MESSAGES = {
     "strap_not_found": "No strap found: turn off Bluetooth on your phone (or quit the WHOOP app and NOOP), keep the "
                        "strap close, and retry.",
     "strap_not_paired": "This Mac isn't paired with the strap: turn off Bluetooth on your phone, put the strap on its "
-                        "charger until it flashes blue, then run `uv run offbeat status` (if System Settings > "
+                        "charger until it flashes blue, then run `offbeat status` (if System Settings > "
                         "Bluetooth lists it, choose Forget This Device first).",
     "strap_timeout": "The strap stopped responding while connecting: keep it close, make sure no phone is connected "
                      "to it, and retry.",
@@ -28,7 +28,7 @@ MESSAGES = {
 }
 # macOS kills a process (rather than refusing it) when the app that started it can't ask for Bluetooth access.
 CRASH_MESSAGE = ("The Bluetooth process was killed, which macOS does when the app running it has no Bluetooth "
-                 "permission: run `uv run offbeat doctor` from Terminal.app and allow Bluetooth when asked.")
+                 "permission: run `offbeat doctor` from Terminal.app and allow Bluetooth when asked.")
 
 
 def error_types() -> tuple[type[BaseException], ...]:
@@ -59,7 +59,7 @@ def describe_error(e: BaseException) -> tuple[str, str]:
         code = "strap_timeout"
     else:
         detail = " ".join(str(e).split()) or type(e).__name__
-        return "bluetooth_error", f"Bluetooth error: {detail.rstrip('.')}. Run `uv run offbeat doctor`, then retry."
+        return "bluetooth_error", f"Bluetooth error: {detail.rstrip('.')}. Run `offbeat doctor`, then retry."
     return code, MESSAGES[code]
 
 

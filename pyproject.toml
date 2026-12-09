@@ -5,13 +5,35 @@ description = "Use your WHOOP 5.0 / MG strap on your Mac over Bluetooth: no acco
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "src/offbeat/whoop5/LICENSE", "src/offbeat/models/SLEEP_STAGES_LICENSE.md"]
+authors = [{ name = "Kayne Lee" }]
+keywords = ["whoop", "bluetooth", "ble", "sleep", "hrv", "recovery", "fitness", "wearable", "local-first", "mcp"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
 requires-python = ">=3.10"
 dependencies = ["bleak>=0.22"]
+
+[project.urls]
+Homepage = "https://getoffbeat.vercel.app/"
+Repository = "https://github.com/kayne-lee/offbeat"
+Issues = "https://github.com/kayne-lee/offbeat/issues"
 
 [project.optional-dependencies]
 ml = ["transformers>=4.45", "torch>=2.3", "accelerate>=0.34"]
 train = ["numpy>=1.26", "scikit-learn>=1.4"]
-mcp = ["mcp==2.3.0"]  # the official MCP Python SDK, for `offbeat mcp`
+mcp = ["mcp>=2.3.0,<3"]  # the official MCP Python SDK, for `offbeat mcp`
 
 [project.scripts]
 offbeat = "offbeat.cli:main"
@@ -25,6 +47,11 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/offbeat"]
+artifacts = [
+  "src/offbeat/web/static/**",
+  "src/offbeat/models/*.json",
+  "src/offbeat/models/*.md",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

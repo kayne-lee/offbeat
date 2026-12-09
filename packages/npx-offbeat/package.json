@@ -1,0 +1,36 @@
+{
+  "name": "offbeat",
+  "version": "0.1.0",
+  "description": "Launcher for Offbeat — sync your WHOOP 5.0 / MG strap on macOS over Bluetooth, offline.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "offbeat": "bin/offbeat.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "whoop",
+    "bluetooth",
+    "sleep",
+    "hrv",
+    "recovery",
+    "fitness",
+    "wearable",
+    "local-first"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kayne-lee/offbeat.git",
+    "directory": "packages/npx-offbeat"
+  },
+  "homepage": "https://getoffbeat.vercel.app/",
+  "bugs": {
+    "url": "https://github.com/kayne-lee/offbeat/issues"
+  }
+}

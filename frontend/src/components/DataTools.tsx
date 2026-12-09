@@ -148,8 +148,8 @@ function SummaryWindow({ demo }: { demo: boolean }) {
         {job && !job.available ? (
           <div className="notice">
             <strong>Needs the ml extra.</strong>
-            <p className="small">Stop the dashboard, then run</p>
-            <pre className="cmd">uv sync --extra ml{"\n"}uv run offbeat web</pre>
+            <p className="small">Stop the dashboard, install the extra, then start it again:</p>
+            <pre className="cmd">pip install 'offbeat[ml]'{"\n"}offbeat web</pre>
             <p className="small muted">It installs PyTorch and Transformers (a few GB). The model downloads the first time you use it.</p>
           </div>
         ) : (

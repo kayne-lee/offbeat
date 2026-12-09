@@ -40,7 +40,9 @@ def load(model: str = DEFAULT_MODEL):
         import torch
         from transformers import pipeline
     except ImportError as e:  # pragma: no cover - depends on optional extra
-        raise SystemExit("summarize needs the ml extra: uv sync --extra ml") from e
+        raise SystemExit(
+            "summarize needs the ml extra: install with `pip install 'offbeat[ml]'` (or `uv tool install 'offbeat[ml]'`)"
+        ) from e
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     return pipeline("text-generation", model=model, device=device, torch_dtype="auto")
 

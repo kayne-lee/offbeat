@@ -96,7 +96,7 @@ def test_missing_dashboard_build(tmp_path):
 def test_extras(monkeypatch):
     monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: None)
     check = doctor.check_extra("mcp", ("mcp",), "`offbeat mcp`")
-    assert check.status == "skip" and check.fix == "uv sync --extra mcp"
+    assert check.status == "skip" and "offbeat[mcp]" in check.fix
 
 
 def test_missing_uv_only_warns(monkeypatch):
@@ -168,3 +168,22 @@ def test_probe_reports_bluetooth_off(monkeypatch):
 
     monkeypatch.setattr(bleak, "BleakScanner", Scanner)
     assert asyncio.run(doctor.probe(1, True))["error"] == "bluetooth_off"
+
+
+def test_cli_version_and_bare_help(capsys):
+    from offbeat import __version__, cli
+
+    with pytest.raises(SystemExit) as e:
+        cli.main(["--version"])
+    assert e.value.code == 0
+    assert __version__ in capsys.readouterr().out
+
+    assert cli.main([]) == 0
+    out = capsys.readouterr().out
+    assert "Quickstart:" in out and "offbeat web --demo" in out
+
+
+def test_format_checks_includes_next_step():
+    checks = [doctor.Check("python", doctor.OK, "Python 3.13"), doctor.Check("database", doctor.WARN, "empty", "sync")]
+    text = doctor.format_checks(checks)
+    assert "Next step:" in text and "offbeat web --demo" in text

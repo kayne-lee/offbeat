@@ -35,7 +35,10 @@ POST_ROUTES = {
     "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
     "/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle",
 }
-ML_MISSING = "The written summary needs the ml extra. Stop the dashboard, run: uv sync --extra ml, and start it again."
+ML_MISSING = (
+    "The written summary needs the ml extra. Stop the dashboard, install with "
+    "`pip install 'offbeat[ml]'` (or `uv tool install 'offbeat[ml]'`), and start it again."
+)
 
 
 class App:
@@ -558,9 +561,20 @@ def _handler(app: App):
     return Handler
 
 
-def serve(db: str, host: str = "127.0.0.1", port: int = 8765, demo_mode: bool = False, open_browser: bool = True) -> None:
+def serve(db: str, host: str = "127.0.0.1", port: int | None = None, demo_mode: bool = False, open_browser: bool = True) -> None:
     app = App(db, demo_mode)
-    httpd = ThreadingHTTPServer((host, port), _handler(app))
+    if port is not None:
+        httpd = ThreadingHTTPServer((host, port), _handler(app))
+    else:
+        httpd = None
+        for candidate in range(8765, 8785):
+            try:
+                httpd = ThreadingHTTPServer((host, candidate), _handler(app))
+                break
+            except OSError:
+                continue
+        if httpd is None:
+            httpd = ThreadingHTTPServer((host, 0), _handler(app))
     url = f"http://{host}:{httpd.server_port}/"
     print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  — Ctrl-C to stop", flush=True)  # seen at once even when piped
     if open_browser:

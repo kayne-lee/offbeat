@@ -190,7 +190,8 @@ def _web(args) -> int:
     try:
         serve(args.db, host=args.host, port=args.port, demo_mode=args.demo, open_browser=not args.no_open)
     except OSError as e:
-        print(f"couldn't start the dashboard on {args.host}:{args.port}: {e.strerror or e}. Try --port.", file=sys.stderr)
+        shown_port = args.port if args.port is not None else 8765
+        print(f"couldn't start the dashboard on {args.host}:{shown_port}: {e.strerror or e}. Try --port.", file=sys.stderr)
         return 2
     return 0
 
@@ -230,7 +231,8 @@ def _mcp(args) -> int:
     except ImportError as e:
         if (e.name or "").split(".")[0] not in ("mcp", "mcp_types"):
             raise
-        return _fail(args, "missing_extra", "the MCP server needs the optional extra: run `uv sync --extra mcp`")
+        return _fail(args, "missing_extra",
+                     "the MCP server needs the optional extra: install with `pip install 'offbeat[mcp]'` (or `uv tool install 'offbeat[mcp]'`)")
     serve(args.db)
     return 0
 
@@ -255,11 +257,13 @@ def _add_agent_arguments(sub) -> None:
     p.add_argument("--scan-timeout", type=float, default=10, help="seconds to look for a strap (default: %(default)g)")
     sub.add_parser("mcp", help="MCP server on stdio, so an AI agent can use your data (needs --extra mcp)")
 def main(argv: list[str] | None = None) -> int:
+    from . import __version__
     from .summarize import DEFAULT_MODEL
 
     ap = argparse.ArgumentParser(prog="offbeat", description="Offbeat: use your WHOOP 5.0 / MG strap on your Mac, offline.")
+    ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--db", default=str(DEFAULT_DB), help=f"SQLite database (default: {DEFAULT_DB})")
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd", required=False)
     p = sub.add_parser("sync", help="download stored history from the strap into the local database")
     p.add_argument("--max-minutes", type=float, default=60)
     sub.add_parser("status", help="battery, firmware, unsynced hours, and database info")
@@ -277,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--model", default=DEFAULT_MODEL)
     p = sub.add_parser("web", help="open the dashboard in your browser (served from this Mac only)")
-    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--port", type=int, default=None, help="port to listen on (default: 8765, or next free port)")
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
@@ -334,13 +338,17 @@ def main(argv: list[str] | None = None) -> int:
 
     _add_agent_arguments(sub)
     args = ap.parse_args(argv)
+    if not args.cmd:
+        ap.print_help()
+        print("\nQuickstart: `offbeat web --demo` to preview, `offbeat doctor` to check setup, `offbeat sync` to sync.")
+        return 0
 
     try:
         return _run(args)
     except KeyboardInterrupt:
         return 130
     except sqlite3.Error as e:
-        return _fail(args, "database_error", f"database {args.db}: {e}. Run `uv run offbeat doctor`.")
+        return _fail(args, "database_error", f"database {args.db}: {e}. Run `offbeat doctor`.")
     except OSError as e:
         return _fail(args, "os_error", str(e))
     except Exception as e:
