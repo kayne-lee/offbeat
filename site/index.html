@@ -378,16 +378,13 @@ offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
       <div class="backdrop reveal">
         <div class="window">
           <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">MCP server — Claude Code</span></div>
-<pre class="term"><span class="c"># Install the optional MCP extra</span>
-<span class="p">$ </span>uv sync --extra mcp
-
-<span class="c"># Register Offbeat with Claude Code (use your clone's full path)</span>
+<pre class="term"><span class="c"># Register Offbeat's MCP server with Claude Code (zero clone)</span>
 <span class="p">$ </span>claude mcp add offbeat -- \
-    uv run --directory /path/to/offbeat --extra mcp offbeat mcp
+    uvx --from 'offbeat[mcp]' offbeat mcp
 
 <span class="c"># Or query directly from any shell / script</span>
-<span class="p">$ </span>uv run offbeat report --days 14 --json
-<span class="p">$ </span>uv run offbeat life --json</pre>
+<span class="p">$ </span>offbeat report --days 14 --json
+<span class="p">$ </span>offbeat life --json</pre>
         </div>
       </div>
     </div>
@@ -406,7 +403,7 @@ offbeat dashboard at http://127.0.0.1:8765/  — Ctrl-C to stop
       </details>
       <details>
         <summary>Do I need the terminal day to day?<i class="pm" aria-hidden="true"></i></summary>
-        <p>No. Once <code>uv run offbeat web</code> is running, you can handle onboarding, strap status, syncing, live heart rate, WHOOP export import, CSV export, your profile, habit journal, and local summaries from the browser.</p>
+        <p>No. Once <code>offbeat web</code> is running, you can handle onboarding, strap status, syncing, live heart rate, WHOOP export import, CSV export, your profile, habit journal, and local summaries from the browser.</p>
       </details>
       <details>
         <summary>Are the scores the same as WHOOP's?<i class="pm" aria-hidden="true"></i></summary>
