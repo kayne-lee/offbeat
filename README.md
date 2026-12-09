@@ -62,7 +62,7 @@ The strap shares data only with a device it is paired with, and it talks to one 
    app isn't enough on its own: the strap still remembers the phone.
 2. **Put it in pairing mode.** Take the strap off, wait for the green lights underneath to go out, and put it on
    its charger. It's ready when it flashes **blue**. If it doesn't, tap the top of the strap a few times.
-3. **While it flashes blue, run `uv run offbeat status`.** macOS pairs in the background without showing a
+3. **While it flashes blue, run `offbeat status`.** macOS pairs in the background without showing a
    prompt; Offbeat retries for 45 seconds while that happens. When it works you'll see the battery level,
    firmware and hours of unsynced data.
 
@@ -73,21 +73,23 @@ and repeat step 2.
 ## Use
 
 ```bash
-uv run offbeat status       # battery, firmware, hours of unsynced data
-uv run offbeat sync         # download history from the strap
-uv run offbeat report       # last 7 days in the terminal (--period weekly|monthly for rollups)
-uv run offbeat web          # dashboard in your browser (--demo previews it with made-up data)
-uv run offbeat life         # Health Monitor, VO2 max, Offbeat Age, Stress, Sleep Coach, HR zones & calories
-uv run offbeat profile      # local age/sex/height/weight/wake-time profile for Life metrics
-uv run offbeat workouts     # auto-detected & imported workouts (--set-label ID LABEL to rename)
-uv run offbeat journal      # log habits (yes/no) and estimate next-day impact with 95% CIs
-uv run offbeat cycle status # opt-in menstrual cycle & skin-temp shift insights
-uv run offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
-uv run offbeat calibrate    # tune recovery to your imported WHOOP export
-uv run offbeat live         # live heart rate
-uv run offbeat export       # daily.csv + seconds.csv for your own analysis
-uv run offbeat summarize    # written summary from a local Hugging Face model (needs --extra ml)
+offbeat status       # battery, firmware, hours of unsynced data
+offbeat sync         # download history from the strap
+offbeat report       # last 7 days in the terminal (--period weekly|monthly for rollups)
+offbeat web          # dashboard in your browser (--demo previews it with made-up data)
+offbeat life         # Health Monitor, VO2 max, Offbeat Age, Stress, Sleep Coach, HR zones & calories
+offbeat profile      # local age/sex/height/weight/wake-time profile for Life metrics
+offbeat workouts     # auto-detected & imported workouts (--set-label ID LABEL to rename)
+offbeat journal      # log habits (yes/no) and estimate next-day impact with 95% CIs
+offbeat cycle status # opt-in menstrual cycle & skin-temp shift insights
+offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
+offbeat calibrate    # tune recovery to your imported WHOOP export
+offbeat live         # live heart rate
+offbeat export       # daily.csv + seconds.csv for your own analysis
+offbeat summarize    # written summary from a local Hugging Face model (install with `uv tool install 'offbeat[ml]'`)
 ```
+
+*(If running from a cloned repo instead of `uv tool install offbeat`, prefix commands with `uv run`.)*
 
 The strap holds about three weeks of data, so syncing once a day (or even once a week) loses nothing.
 The database lives at `~/Library/Application Support/offbeat/offbeat.db` (change it with `--db` or
@@ -132,7 +134,7 @@ one logistic curve to one person's data. If you have imported your WHOOP export 
 that model to your own history:
 
 ```bash
-uv run offbeat calibrate
+offbeat calibrate
 ```
 
 - **How it fits:** Recovery is modeled on the same logistic scale (`100 / (1 + exp(-z))`) from three relative
@@ -203,15 +205,15 @@ Open the cloned folder in Claude Code, Codex, Gemini CLI, Cursor, Aider or anoth
 and sync my strap". [AGENTS.md](AGENTS.md) tells it how. You still do the physical pairing steps above.
 
 ```bash
-uv run offbeat doctor          # what's ready, what isn't, and how to fix it
-uv run offbeat report --json   # also: status, sync, import, doctor (schema: docs/json.md)
+offbeat doctor          # what's ready, what isn't, and how to fix it
+offbeat report --json   # also: status, sync, import, doctor, life (schema: docs/json.md)
 ```
 
 To let an agent answer "how did I sleep this week?" or "why was my recovery low?" from your database, connect
-Offbeat's [MCP](https://modelcontextprotocol.io) server. In Claude Code, with the absolute path of your clone:
+Offbeat's [MCP](https://modelcontextprotocol.io) server. In Claude Code:
 
 ```bash
-claude mcp add offbeat -- uv run --directory <repo> --extra mcp offbeat mcp
+claude mcp add offbeat -- uvx --from 'offbeat[mcp]' offbeat mcp
 ```
 
 Other MCP clients take the same command; see [AGENTS.md](AGENTS.md#connect-the-mcp-server). Its tools read your
