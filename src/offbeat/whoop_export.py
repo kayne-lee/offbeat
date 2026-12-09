@@ -22,7 +22,16 @@ FILES = {
 REQUIRED = {"physiological_cycles.csv": {"Cycle start time", "Recovery score %", "Heart rate variability (ms)"}}
 
 
+MAX_UNZIPPED = 300 * 1024 * 1024  # cumulative uncompressed CSV limit (guards against zip bombs)
+_READ_CHUNK = 64 * 1024
+
+
 class ExportError(ValueError):
+    pass
+
+
+class ExportSizeError(ExportError):
+    """Raised when an export exceeds the uncompressed byte cap."""
     pass
 
 
@@ -33,21 +42,48 @@ class ImportResult:
     last: str | None = None
 
 
-def read_export(path: str | Path) -> dict[str, list[dict[str, str]]]:
+def _read_bounded(stream, remaining: int, limit: int) -> bytes:
+    """Read a zip entry in chunks, aborting if actual decompressed bytes exceed `remaining`."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = stream.read(min(_READ_CHUNK, remaining - total + 1))
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > remaining:
+            raise ExportSizeError(
+                f"The export unpacks to more than {limit // 1024 // 1024} MB, "
+                "which is far more than a WHOOP export holds."
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def read_export(path: str | Path, *, max_unzipped: int | None = None) -> dict[str, list[dict[str, str]]]:
     """Rows of each known CSV in a WHOOP export, from the .zip or an unzipped folder."""
     path = Path(path).expanduser()
+    limit = MAX_UNZIPPED if max_unzipped is None else max_unzipped
     texts: dict[str, str] = {}
     if path.is_dir():
+        remaining = limit
         for name in FILES:
             hits = sorted(path.rglob(name))
             if hits:
-                texts[name] = hits[0].read_text(encoding="utf-8-sig")
+                with hits[0].open("rb") as f:
+                    raw = _read_bounded(f, remaining, limit)
+                remaining -= len(raw)
+                texts[name] = raw.decode("utf-8-sig")
     elif zipfile.is_zipfile(path):
+        remaining = limit
         with zipfile.ZipFile(path) as z:
             for info in z.infolist():
                 name = Path(info.filename).name
                 if name in FILES and not info.is_dir():
-                    texts[name] = z.read(info).decode("utf-8-sig")
+                    with z.open(info) as f:
+                        raw = _read_bounded(f, remaining, limit)
+                    remaining -= len(raw)
+                    texts[name] = raw.decode("utf-8-sig")
     else:
         raise ExportError(f"{path} is not a WHOOP export (expected the .zip WHOOP sent, or its unzipped folder)")
     if "physiological_cycles.csv" not in texts:
@@ -67,8 +103,8 @@ def row_key(name: str, row: dict[str, str]) -> str:
     return "|".join(row.get(c, "") for c in FILES[name][1])
 
 
-def import_export(store, path: str | Path) -> ImportResult:
-    data = read_export(path)
+def import_export(store, path: str | Path, *, max_unzipped: int | None = None) -> ImportResult:
+    data = read_export(path, max_unzipped=max_unzipped)
     result = ImportResult()
     for name, rows in data.items():
         kind = FILES[name][0]
