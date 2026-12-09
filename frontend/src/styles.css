@@ -121,7 +121,9 @@ nav a:hover { color: var(--fg); }
 .pill-dark { background: var(--pill-bg); color: var(--pill-fg); }
 .pill-dark:hover { opacity: .88; }
 .pill[disabled] { cursor: default; opacity: .55; }
-.sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(52, 199, 89, .2); }
+.sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.pill.is-synced .sync-dot { background: var(--green); box-shadow: 0 0 0 3px rgba(52, 199, 89, .22); }
+.pill.is-unsynced .sync-dot { background: var(--yellow); box-shadow: 0 0 0 3px rgba(255, 159, 10, .24); }
 .pill.is-syncing .sync-dot { background: var(--accent); animation: pulse 1.1s var(--ease) infinite; }
 .pill.is-error .sync-dot { background: var(--red); box-shadow: 0 0 0 3px rgba(255, 59, 48, .2); }
 .pill.is-demo .sync-dot { background: var(--muted); box-shadow: none; }
@@ -601,6 +603,9 @@ details[open] .pm::after { transform: rotate(0deg); }
 .stage-val { font-size: 14px; color: var(--fg); }
 .stage-val small { color: var(--muted); margin-left: 4px; }
 .stages-note { margin: 8px 0 0; }
+.conn-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.conn.is-warn i { background: var(--yellow); box-shadow: 0 0 0 3px rgba(255, 159, 10, .22); }
+.stages-placeholder { min-height: 0; }
 .stale-banner {
   margin-top: 24px; padding: 14px 18px; border-radius: 14px; display: flex; flex-wrap: wrap;
   align-items: baseline; gap: 8px 12px; font-size: 14.5px; line-height: 1.45; color: var(--fg);
