@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml/badge.svg)](https://github.com/kayne-lee/offbeat/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/offbeat.svg)](https://pypi.org/project/offbeat/)
+[![npm](https://img.shields.io/npm/v/getoffbeat.svg)](https://www.npmjs.com/package/getoffbeat)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](#compatibility)
@@ -31,7 +32,8 @@ Requires macOS, Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 Preview the dashboard with zero install in your browser at **[getoffbeat.vercel.app/demo](https://getoffbeat.vercel.app/demo/)**, or run it locally in one command:
 
 ```bash
-uvx offbeat web --demo
+uvx offbeat web --demo       # via uv (Python)
+npx getoffbeat web --demo    # via npm launcher
 ```
 
 Install the `offbeat` CLI globally:
