@@ -140,9 +140,9 @@ function PeriodTable({ report }: { report: PeriodReport }) {
             return (
               <tr key={key}>
                 <td>{label}</td>
-                <td className="num">{m.current !== null ? `${m.current}${unit}` : "–"}</td>
-                <td className="num">{m.previous !== null ? `${m.previous}${unit}` : "–"}</td>
-                <td className={`num ${cls}`}>{d !== null ? `${d > 0 ? "+" : ""}${d}${unit}` : "–"}</td>
+                <td className="num">{m.current !== null ? `${m.current}${unit}` : "-"}</td>
+                <td className="num">{m.previous !== null ? `${m.previous}${unit}` : "-"}</td>
+                <td className={`num ${cls}`}>{d !== null ? `${d > 0 ? "+" : ""}${d}${unit}` : "-"}</td>
               </tr>
             );
           })}
@@ -295,7 +295,7 @@ export function LifeHub({
         <div>
           <h2>Offbeat Life</h2>
           <p className="lede">
-            Health monitor, VO2 max, Offbeat Age, HR zones, calories, stress, sleep planner, workouts, journal and reports —
+            Health monitor, VO2 max, Offbeat Age, HR zones, calories, stress, sleep planner, workouts, journal and reports,
             computed locally from published methods.
           </p>
         </div>
@@ -340,7 +340,7 @@ export function LifeHub({
                           {v.label}
                         </div>
                         <div className="life-vital-val mono">
-                          {v.value !== null ? `${v.value}${v.unit ? ` ${v.unit}` : ""}` : "–"}
+                          {v.value !== null ? `${v.value}${v.unit ? ` ${v.unit}` : ""}` : "-"}
                         </div>
                         <div className="sub mono">
                           {v.baseline !== null ? `normal ${v.baseline} · z ${v.z}` : v.note}
@@ -363,7 +363,7 @@ export function LifeHub({
                   {life.strain_target.available ? (
                     <>
                       <div className="life-big mono">
-                        {life.strain_target.target_min}–{life.strain_target.target_max}
+                        {life.strain_target.target_min}-{life.strain_target.target_max}
                         <small>target strain</small>
                       </div>
                       <p className="life-note">{life.strain_target.guidance}</p>
@@ -389,7 +389,7 @@ export function LifeHub({
                     <div className="life-big mono">
                       {life.calories.total_kcal?.toLocaleString()}<small>kcal</small>
                       <div className="sub mono">
-                        BMR {life.calories.bmr_kcal ?? "–"} · active {life.calories.active_kcal ?? "–"}
+                        BMR {life.calories.bmr_kcal ?? "-"} · active {life.calories.active_kcal ?? "-"}
                       </div>
                     </div>
                   ) : (
@@ -447,7 +447,7 @@ export function LifeHub({
                     <div>
                       <div className="label">Sleep consistency</div>
                       <div className="life-big mono">
-                        {life.sleep_coach.consistency.score !== null ? `${life.sleep_coach.consistency.score}%` : "–"}
+                        {life.sleep_coach.consistency.score !== null ? `${life.sleep_coach.consistency.score}%` : "-"}
                       </div>
                       <div className="sub mono">
                         {life.sleep_coach.consistency.bedtime_sd_min !== null
@@ -458,9 +458,9 @@ export function LifeHub({
                     <div>
                       <div className="label">Respiratory rate</div>
                       <div className="life-big mono">
-                        {life.respiratory_rate.latest !== null ? life.respiratory_rate.latest : "–"}<small>rpm</small>
+                        {life.respiratory_rate.latest !== null ? life.respiratory_rate.latest : "-"}<small>rpm</small>
                       </div>
-                      <div className="sub mono">{life.respiratory_rate.source === "strap_rsa" ? "strap RSA" : life.respiratory_rate.source ?? "–"}</div>
+                      <div className="sub mono">{life.respiratory_rate.source === "strap_rsa" ? "strap RSA" : life.respiratory_rate.source ?? "-"}</div>
                     </div>
                   </div>
                   <div className="life-plans">
@@ -580,7 +580,7 @@ export function LifeHub({
                 {/* Stress Monitor */}
                 <div className="life-card life-wide">
                   <div className="life-card-head">
-                    <h3>Stress Monitor (0–3 scale)</h3>
+                    <h3>Stress Monitor (0-3 scale)</h3>
                     {life.stress.available && (
                       <span className="mono life-pill">
                         avg {life.stress.avg_score} · peak {life.stress.peak_score}
@@ -623,7 +623,7 @@ export function LifeHub({
                           {life.workouts.map((w) => (
                             <tr key={w.id}>
                               <td className="t">{w.date}</td>
-                              <td className="t">{w.start ?? "–"}–{w.end ?? "–"}</td>
+                              <td className="t">{w.start ?? "-"}-{w.end ?? "-"}</td>
                               <td>
                                 {editingWid === w.id ? (
                                   <span className="life-edit-inline">
@@ -641,9 +641,9 @@ export function LifeHub({
                                 )}
                               </td>
                               <td className="num">{w.duration_min}m</td>
-                              <td className="num">{w.avg_hr ?? "–"} / {w.max_hr ?? "–"}</td>
-                              <td className="num">{w.strain ?? "–"}</td>
-                              <td className="num">{w.calories_kcal ?? "–"}</td>
+                              <td className="num">{w.avg_hr ?? "-"} / {w.max_hr ?? "-"}</td>
+                              <td className="num">{w.strain ?? "-"}</td>
+                              <td className="num">{w.calories_kcal ?? "-"}</td>
                               <td>
                                 <button
                                   type="button"
@@ -777,7 +777,7 @@ export function LifeHub({
                     <div>
                       <h3>{repPeriod === "weekly" ? "Weekly" : "Monthly"} Performance Report</h3>
                       <div className="sub mono">
-                        {life.reports[repPeriod].start_date} – {life.reports[repPeriod].end_date}
+                        {life.reports[repPeriod].start_date} - {life.reports[repPeriod].end_date}
                         {" · "}
                         Green {life.reports[repPeriod].recovery_zones.green} / Yellow {life.reports[repPeriod].recovery_zones.yellow} / Red {life.reports[repPeriod].recovery_zones.red}
                       </div>

@@ -38,7 +38,7 @@ export function About({ db }: { db: string | null }) {
           Drop it on <a href="#data">Import WHOOP export</a> (or run <span className="mono">offbeat import
           my_whoop_data.zip</span>) and its history goes into the same database. Nights the strap didn't record show WHOOP's own scores, marked “WHOOP export”. Those
           nights also count toward your recovery baseline, so recovery from the strap is meaningful from the first
-          night. WHOOP's resting heart rate reads about 4–5 bpm higher than the strap's, so expect a small step in
+          night. WHOOP's resting heart rate reads about 4-5 bpm higher than the strap's, so expect a small step in
           that chart where one source hands over to the other.
         </Item>
         <Item q="Where is my data?">

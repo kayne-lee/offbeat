@@ -156,7 +156,7 @@ def _evaluate_window(
     sleeps = [d.asleep_h for d in days if d.asleep_h is not None]
     if len(sleeps) >= 3:
         avg_s = round(statistics.fmean(sleeps), 2)
-        add("sleep_duration", "Sleep duration", avg_s, "h/night", "7.0–8.0 h",
+        add("sleep_duration", "Sleep duration", avg_s, "h/night", "7.0-8.0 h",
             _sleep_duration_log_hr(avg_s), "Cappuccio et al. (2010), Sleep 33:585")
 
     # 2. Sleep consistency
@@ -188,21 +188,21 @@ def _evaluate_window(
 
     # 6 & 7. HR Zones 1-3 and 4-5
     if weekly_z13_min is not None:
-        add("hr_zones_1_3", "Moderate cardio (Z1–3)", round(weekly_z13_min), "min/wk", "150–300 min/wk",
+        add("hr_zones_1_3", "Moderate cardio (Z1-3)", round(weekly_z13_min), "min/wk", "150-300 min/wk",
             _z13_log_hr(weekly_z13_min), "Lee et al. (2022), Circulation 146:523")
     if weekly_z45_min is not None:
-        add("hr_zones_4_5", "Vigorous cardio (Z4–5)", round(weekly_z45_min), "min/wk", "75–150 min/wk",
+        add("hr_zones_4_5", "Vigorous cardio (Z4-5)", round(weekly_z45_min), "min/wk", "75-150 min/wk",
             _z45_log_hr(weekly_z45_min), "Lee et al. (2022), Circulation 146:523")
 
     # 8. Strength / muscular activity
     if weekly_strength_min is not None:
-        add("strength_activity", "Strength / vigorous sessions", round(weekly_strength_min), "min/wk", "30–60 min/wk",
+        add("strength_activity", "Strength / vigorous sessions", round(weekly_strength_min), "min/wk", "30-60 min/wk",
             _strength_log_hr(weekly_strength_min), "Momma et al. (2022), Br J Sports Med 56:755")
 
     # 9. BMI (optional, from profile)
     bmi = profile.bmi()
     if bmi is not None:
-        add("bmi", "BMI", bmi, "kg/m²", "20–25",
+        add("bmi", "BMI", bmi, "kg/m²", "20-25",
             _bmi_log_hr(bmi), "Global BMI Mortality Collaboration (2016), Lancet 388:776")
 
     if len(factors) < 2:

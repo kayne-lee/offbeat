@@ -433,7 +433,7 @@ def build_life_overview(
 
     # Fetch enough history for baselines (28 d), Pace of Aging (60 d), and monthly reports (60 d).
     fetch_days = max(days_count, 60)
-    history = compute_days(store, fetch_days, tz=tz, today=ref_today, lead=WINDOW_DAYS)
+    history = compute_days(store, fetch_days, tz=tz, today=ref_today, lead=WINDOW_DAYS, include_stages=False)
     resp_map = combined_respiratory_rates(store, history, tz=tz)
     normals_all = assess(history, resp_map, today=ref_today)
     days = history[WINDOW_DAYS:]

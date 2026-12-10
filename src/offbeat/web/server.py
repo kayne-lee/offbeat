@@ -59,8 +59,13 @@ class App:
         self.live = LiveJob(self.gate, link_factory, demo_mode)
         self.summarizer = SummaryJob(self.days_for_summary, ml_available, summarizer)
         self._cache: dict = {}
+        self._life_cache: dict = {}
         self._cache_lock = threading.Lock()
         self._normals: tuple | None = None  # (key, days) of the last /api/normals
+
+    def _invalidate_life_cache(self) -> None:
+        with self._cache_lock:
+            self._life_cache.clear()
 
     def normals(self, n: int) -> dict:
         n = max(1, min(MAX_DAYS, n))
@@ -220,6 +225,7 @@ class App:
             p = update_profile(store, patch)
             with self._cache_lock:
                 self._cache.clear()
+                self._life_cache.clear()
                 self._normals = None
             return {"demo": False, **p.to_dict()}
         finally:
@@ -233,7 +239,25 @@ class App:
             return demo.life_overview(n, date=date, wake_time=wake_time)
         store = Store(self.db)
         try:
-            return build_life_overview(store, days_count=n, date=date, wake_time=wake_time)
+            key = (
+                n,
+                date,
+                wake_time,
+                store.time_range(),
+                store.whoop_import_stamp(),
+                profile_stamp(store),
+                recovery_model_stamp(store),
+            )
+            with self._cache_lock:
+                hit = self._life_cache.get(key)
+            if hit is not None:
+                return hit
+            ov = build_life_overview(store, days_count=n, date=date, wake_time=wake_time)
+            with self._cache_lock:
+                if len(self._life_cache) >= 16:
+                    self._life_cache.clear()
+                self._life_cache[key] = ov
+            return ov
         finally:
             store.close()
 
@@ -257,7 +281,9 @@ class App:
             raise ValueError("value (true/false) is required")
         store = Store(self.db)
         try:
-            return log_entry(store, str(date), str(behavior), bool(body["value"]), body.get("notes"))
+            res = log_entry(store, str(date), str(behavior), bool(body["value"]), body.get("notes"))
+            self._invalidate_life_cache()
+            return res
         finally:
             store.close()
 
@@ -272,6 +298,7 @@ class App:
                 start_ts=body.get("start_ts"), end_ts=body.get("end_ts"),
                 features=body.get("features") if isinstance(body.get("features"), dict) else None,
             )
+            self._invalidate_life_cache()
             return saved
         finally:
             store.close()
@@ -286,25 +313,31 @@ class App:
                     raise ValueError("workout_ids must be a list of at least 2 IDs")
                 start_ts = int(body["start_ts"])
                 end_ts = int(body["end_ts"])
-                return merge_activities(
+                res = merge_activities(
                     store, [str(x) for x in ids], start_ts=start_ts, end_ts=end_ts,
                     label=body.get("label"), features=body.get("features") if isinstance(body.get("features"), dict) else None,
                 )
+                self._invalidate_life_cache()
+                return res
             wid = str(body.get("workout_id") or "").strip()
             if not wid:
                 raise ValueError("workout_id is required")
             if action == "dismiss":
-                return save_activity_feedback(store, wid, "dismissed")
+                res = save_activity_feedback(store, wid, "dismissed")
+                self._invalidate_life_cache()
+                return res
             if action in ("confirm", "relabel"):
                 label = str(body.get("label") or "").strip()
                 if not label:
                     raise ValueError("label is required")
                 save_workout_label(store, wid, label, body.get("notes"))
-                return save_activity_feedback(
+                res = save_activity_feedback(
                     store, wid, "confirmed", label=label, notes=body.get("notes"),
                     start_ts=body.get("start_ts"), end_ts=body.get("end_ts"),
                     features=body.get("features") if isinstance(body.get("features"), dict) else None,
                 )
+                self._invalidate_life_cache()
+                return res
             raise ValueError("action must be confirm, relabel, dismiss, or merge")
         finally:
             store.close()
@@ -315,7 +348,9 @@ class App:
             raise ValueError("start_date (YYYY-MM-DD) is required")
         store = Store(self.db)
         try:
-            return log_period_start(store, start_date, body.get("notes"))
+            res = log_period_start(store, start_date, body.get("notes"))
+            self._invalidate_life_cache()
+            return res
         finally:
             store.close()
 
@@ -650,7 +685,7 @@ def serve(db: str, host: str = "127.0.0.1", port: int | None = None, demo_mode: 
         if httpd is None:
             httpd = ThreadingHTTPServer((host, 0), _handler(app))
     url = f"http://{host}:{httpd.server_port}/"
-    print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  — Ctrl-C to stop", flush=True)  # seen at once even when piped
+    print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  (Ctrl-C to stop)", flush=True)  # seen at once even when piped
     if open_browser:
         threading.Timer(0.4, webbrowser.open, (url,)).start()
     try:

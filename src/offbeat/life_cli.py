@@ -74,7 +74,7 @@ def cmd_life(args) -> int:
         print(json.dumps(ov, indent=2))
         return 0
 
-    print(f"Offbeat Life — {ov['date']}")
+    print(f"Offbeat Life ({ov['date']})")
     print("=" * 64)
 
     # Health Monitor
@@ -93,7 +93,7 @@ def cmd_life(args) -> int:
     if vo2["available"]:
         cat = vo2["category"]["label"]
         delta = f" ({vo2['delta_30d']:+.1f} vs 30d)" if vo2.get("delta_30d") is not None else ""
-        print(f"  {vo2['value']} mL/kg/min — {cat}{delta}")
+        print(f"  {vo2['value']} mL/kg/min ({cat}{delta})")
         print(f"  Method: {vo2['method_note']}")
     else:
         print(f"  Unavailable: {vo2.get('reason')}")
@@ -120,7 +120,7 @@ def cmd_life(args) -> int:
     print("\nStrain Coach:")
     if st["available"]:
         cur = f" (current {st['current_strain']})" if st.get("current_strain") is not None else ""
-        print(f"  Target strain: {st['target_min']}–{st['target_max']} ({st['label']}){cur}")
+        print(f"  Target strain: {st['target_min']}-{st['target_max']} ({st['label']}){cur}")
         print(f"  {st['guidance']}")
     else:
         print(f"  {st.get('guidance')}")
@@ -142,7 +142,7 @@ def cmd_life(args) -> int:
 
     # Stress
     stress = ov["stress"]
-    print("\nStress Monitor (0–3 scale, non-active waking):")
+    print("\nStress Monitor (0-3 scale, non-active waking):")
     if stress["available"]:
         print(f"  Avg {stress['avg_score']} · Peak {stress['peak_score']}  (low {stress['low_min']}m, med {stress['medium_min']}m, high {stress['high_min']}m; activity excluded {stress['activity_min']}m)")
     else:
@@ -374,7 +374,7 @@ def cmd_cycle(args) -> int:
     if not c.get("available"):
         print(c["reason"])
         return 0
-    print(f"Cycle Insights — Day {c['cycle_day']} ({c['phase']})")
+    print(f"Cycle Insights: Day {c['cycle_day']} ({c['phase']})")
     print(f"  {c['phase_note']}")
     print(f"  Last period start: {c['last_period_start']}  |  Avg cycle: {c['avg_cycle_length']} d  |  Predicted next: {c['predicted_next_period']}")
     if c.get("temp_shift_date"):

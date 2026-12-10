@@ -99,7 +99,7 @@ function Plot({ date, mins, activities, W, hover, setHover }: {
           const x2 = Math.min(W - R, x(a.end_ts));
           return x2 > x1 ? (
             <rect key={a.id} className="activity-band" x={x1} y={T} width={Math.max(2, x2 - x1)} height={H - T - B} rx={4}>
-              <title>{`${a.label} (${a.start ?? ""}–${a.end ?? ""})`}</title>
+              <title>{`${a.label} (${a.start ?? ""}-${a.end ?? ""})`}</title>
             </rect>
           ) : null;
         })}

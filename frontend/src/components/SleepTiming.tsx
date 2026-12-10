@@ -39,7 +39,7 @@ export function SleepTiming({ rows, onPick }: { rows: Day[]; onPick: (d: string)
     return Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - box.left - L) / band)));
   };
   const h = hover !== null ? nights[hover] : null;
-  const tip = h ? `${fmtShortDay(h.r.date)} · ${h.r.sleep_start && h.r.sleep_end ? `${h.r.sleep_start}–${h.r.sleep_end}` : "no sleep"}${h.r.source === "whoop" ? " · WHOOP" : ""}` : "";
+  const tip = h ? `${fmtShortDay(h.r.date)} · ${h.r.sleep_start && h.r.sleep_end ? `${h.r.sleep_start}-${h.r.sleep_end}` : "no sleep"}${h.r.source === "whoop" ? " · WHOOP" : ""}` : "";
 
   return (
     <article ref={ref} className="card reveal wide">
@@ -47,7 +47,7 @@ export function SleepTiming({ rows, onPick }: { rows: Day[]; onPick: (d: string)
         <div>
           <div className="label">Sleep timing</div>
           <div className="big">
-            {bed && wake ? <>{fmtNightMinutes(bed.mean)}<small>to</small> {fmtNightMinutes(wake.mean)}</> : "–"}
+            {bed && wake ? <>{fmtNightMinutes(bed.mean)}<small>to</small> {fmtNightMinutes(wake.mean)}</> : "-"}
           </div>
         </div>
         <div className="aside mono">

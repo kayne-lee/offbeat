@@ -172,7 +172,8 @@ def main_sleep_samples(window: list[Sample], d: dt.date, tz) -> tuple[int, int, 
 
 
 def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
-                 imported: dict[str, Day] | None = None, lead: int = 0) -> list[Day]:
+                 imported: dict[str, Day] | None = None, lead: int = 0,
+                 include_stages: bool = True) -> list[Day]:
     """Metrics for the last `days` days, with up to 30 earlier days used as the recovery baseline.
 
     Days the strap has no night for are filled from an imported WHOOP export (WHOOP's own scores), when there is
@@ -186,7 +187,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
     imported = whoop_days(store) if imported is None else imported
     model = load_recovery_model(store)
     use_personal = model is not None and model.active
-    personal_priors = personal_priors_from_store(store)
+    personal_priors = personal_priors_from_store(store) if include_stages else None
     tz = tz or dt.datetime.now().astimezone().tzinfo
     today = today or dt.datetime.now(tz).date()
     first = today - dt.timedelta(days=days - 1)
@@ -254,7 +255,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                                                            day.resting_hr + STRAP_RHR_OFFSET), 0)
                     day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
-            if d >= first:
+            if include_stages and d >= first:
                 stages = stage_night(sleep, personal_priors=personal_priors)
                 if stages is not None:
                     day.wake_min = stages.totals_min["wake"]

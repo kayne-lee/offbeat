@@ -11,7 +11,7 @@ const LABELS: Record<StageKey, string> = { wake: "Wake", rem: "REM", light: "Lig
 const ROW_INDEX: Record<StageKey, number> = { wake: 0, rem: 1, light: 2, deep: 3 };
 
 function fmtMin(m: number | null | undefined): string {
-  if (!isNum(m) || m < 0) return "–";
+  if (!isNum(m) || m < 0) return "-";
   const total = Math.round(m);
   const h = Math.floor(total / 60);
   const r = total % 60;

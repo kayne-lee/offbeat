@@ -23,11 +23,11 @@ export function hm(h: number | null | undefined): [number, number] | null {
 
 export function fmtH(h: number | null | undefined): string {
   const v = hm(h);
-  return v ? `${v[0]}h ${String(v[1]).padStart(2, "0")}m` : "–";
+  return v ? `${v[0]}h ${String(v[1]).padStart(2, "0")}m` : "-";
 }
 
 export const fmtNum = (v: number | null | undefined, digits = 0) =>
-  isNum(v) ? v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }) : "–";
+  isNum(v) ? v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }) : "-";
 
 export type Zone = "green" | "yellow" | "red";
 export const zone = (rec: number | null | undefined): Zone | null =>
@@ -63,7 +63,7 @@ export function niceTicks(lo: number, hi: number, count = 3): number[] {
 }
 
 export function fmtBytes(n: number | null | undefined): string {
-  if (!isNum(n)) return "–";
+  if (!isNum(n)) return "-";
   if (n < 1024) return `${n} B`;
   const units = ["KB", "MB", "GB"];
   let v = n / 1024, i = 0;
