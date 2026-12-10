@@ -19,6 +19,7 @@ import math
 import re
 import time
 
+from .fitness import normalized_rhr
 from .metrics import Day
 from .store import Store
 
@@ -225,7 +226,12 @@ def compute_journal_impacts(entries: list[dict], days: list[Day]) -> dict:
                         target_date = (dt.date.fromisoformat(d_iso) + dt.timedelta(days=1)).isoformat()
                         prev_day = by_date.get(d_iso)
                 day_obj = by_date.get(target_date)
-                val = getattr(day_obj, key, None) if day_obj else None
+                if day_obj is None:
+                    val = None
+                elif key == "resting_hr":
+                    val = normalized_rhr(day_obj)
+                else:
+                    val = getattr(day_obj, key, None)
                 if val is None:
                     continue
                 pairs.append((1.0 if r["value"] else 0.0, float(val), prev_day.strain if prev_day else None))
@@ -251,10 +257,17 @@ def compute_journal_impacts(entries: list[dict], days: list[Day]) -> dict:
 
             # Include prior-day strain as covariate when enough complete pairs with non-constant strain exist.
             with_strain = [(x, y, s) for x, y, s in pairs if s is not None]
+            ws_yes = sum(1 for x, _, _ in with_strain if x == 1.0)
+            ws_no = sum(1 for x, _, _ in with_strain if x == 0.0)
             strain_vals = [s for _, _, s in with_strain]
             fit = None
             adjusted = False
-            if len(with_strain) >= 25 and (max(strain_vals) - min(strain_vals)) > 0.2:
+            if (
+                len(with_strain) >= 25
+                and ws_yes >= MIN_GROUP_N
+                and ws_no >= MIN_GROUP_N
+                and (max(strain_vals) - min(strain_vals)) > 0.2
+            ):
                 xs = [[1.0, x, s] for x, _, s in with_strain]
                 ys = [y for _, y, _ in with_strain]
                 fit = _ols_effect(xs, ys)
@@ -285,12 +298,13 @@ def compute_journal_impacts(entries: list[dict], days: list[Day]) -> dict:
             sig = (ci_lo > 0) or (ci_hi < 0)
             enough_any = True
             digits = 2 if key == "asleep_h" else 1
+            fit_yes, fit_no = (ws_yes, ws_no) if adjusted else (py, pn)
             outcomes_out[key] = {
                 "label": olabel,
                 "unit": unit,
                 "status": "ok",
-                "n_yes": py,
-                "n_no": pn,
+                "n_yes": fit_yes,
+                "n_no": fit_no,
                 "adjusted_for_strain": adjusted,
                 "effect": round(eff, digits),
                 "se": round(se, digits),

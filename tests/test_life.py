@@ -456,3 +456,91 @@ def test_http_life_endpoints_and_same_origin(life_server):
 
     status, rep = _http_json(live_url + "/api/reports?period=monthly")
     assert status == 200 and rep["period"] == "monthly"
+
+
+def test_vo2_max_activity_index_aligns_with_rhr_gaps():
+    today = dt.date(2026, 5, 30)
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    # 10 early gap days without RHR (low strain), followed by 20 active days with RHR (high strain)
+    days = []
+    for i in range(30):
+        d = (today - dt.timedelta(days=29 - i)).isoformat()
+        if i < 10:
+            days.append(Day(date=d, strain=2.0, steps=1000, source="strap"))
+        else:
+            days.append(Day(date=d, resting_hr=50.0, strain=15.0, steps=12000, source="strap"))
+    vo2_with_gaps = estimate_vo2_max(days, profile, today=today)
+    vo2_without_gaps = estimate_vo2_max(days[10:], profile, today=today)
+    assert vo2_with_gaps["value"] == vo2_without_gaps["value"]
+
+
+def test_daily_calories_partial_day_bmr_matches_total():
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    # 2 hours of waking samples -> coverage_frac < 0.75 (partial day)
+    t0 = 1_777_000_000
+    samples = [Sample(t0 + i, 70, (), 34.0, None, "WAKE", None, "still", 0.01) for i in range(7200)]
+    cal = daily_calories(samples, profile, rhr=52.0, steps=500, today=dt.date(2026, 5, 1))
+    assert cal["partial"] is True
+    assert cal["bmr_kcal"] + cal["active_kcal"] == cal["total_kcal"]
+
+
+def test_strain_target_yellow_band_upper_bound():
+    st = strain_target(66.9)
+    assert st["zone"] == "yellow"
+    assert 8.0 <= st["target_min"] <= 12.0
+    assert st["target_max"] <= 14.5
+
+
+def test_stress_anchor_normalizes_whoop_rhr_and_contained_workout():
+    from offbeat.metrics import STRAP_RHR_OFFSET
+    from offbeat.stress import _personal_anchor
+
+    normals = [{"date": "2026-05-01", "source": "whoop", "metrics": {"resting_hr": {"baseline": 54.6}, "hrv_ms": {"baseline": 70.0}}}]
+    rhr_b, hrv_b, _, _, src = _personal_anchor(normals, [], "2026-05-02")
+    assert src == "personal_baseline"
+    assert round(rhr_b, 1) == round(54.6 - STRAP_RHR_OFFSET, 1)
+    assert hrv_b == 70.0
+
+    # A 2-minute workout strictly contained inside a 5-minute bucket [t0, t0 + 300) must be excluded as activity
+    t0 = 1_777_000_200  # aligned to 300s? align explicitly:
+    t0 = (t0 // 300) * 300
+    samples = [Sample(t0 + i, 65, (920,), 34.0, None, "WAKE", None, "still", 0.01) for i in range(300)]
+    res = compute_day_stress(samples, normals, [], "2026-05-02", workout_spans=[(t0 + 60, t0 + 180)])
+    assert res["activity_min"] == 5
+
+
+def test_healthspan_pace_of_aging_uses_shared_factors():
+    today = dt.date(2026, 5, 30)
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    # Identical sleep/RHR/strain across both 30-day halves, but steps only present in the second half
+    days = []
+    for i in range(60):
+        d = (today - dt.timedelta(days=59 - i)).isoformat()
+        days.append(Day(
+            date=d,
+            sleep_start="23:00",
+            sleep_end="07:00",
+            asleep_h=7.5,
+            resting_hr=50.4 if i >= 30 else 55.0,
+            strain=10.0,
+            steps=10000 if i >= 30 else None,
+            source="strap" if i >= 30 else "whoop",
+        ))
+    hs = compute_healthspan(days, profile, today=today)
+    # Shared factors are identical across both windows -> no phantom Pace of Aging shift
+    assert hs["pace_of_aging"] == 1.0
+
+
+def test_period_report_normalizes_rhr_across_sources():
+    today = dt.date(2026, 5, 14)
+    days = []
+    for i in range(14):
+        d = (today - dt.timedelta(days=13 - i)).isoformat()
+        if i < 7:
+            # WHOOP week: 54.6 bpm
+            days.append(Day(date=d, resting_hr=54.6, asleep_h=7.5, source="whoop"))
+        else:
+            # Strap week: 50.0 bpm (+4.6 offset == 54.6 on WHOOP scale -> 0.0 delta)
+            days.append(Day(date=d, resting_hr=50.0, asleep_h=7.5, source="strap"))
+    rep = period_report(days, "weekly")
+    assert rep["metrics"]["resting_hr"]["delta"] == 0.0

@@ -16,7 +16,7 @@ import math
 import statistics
 
 from .baselines import BY_KEY
-from .metrics import Day, rmssd, rr_beats
+from .metrics import STRAP_RHR_OFFSET, Day, rmssd, rr_beats
 from .store import Sample
 
 DISCLAIMER = (
@@ -30,17 +30,27 @@ WAKE_HRV_SCALE = 0.78
 
 
 def _personal_anchor(normals: list[dict], days: list[Day], target_date: str) -> tuple[float | None, float | None, float, float, str]:
-    """Extract (rhr_base, hrv_base, rhr_spread, hrv_log_spread, source) from `baselines.assess()` or prior nights."""
+    """Extract (rhr_base, hrv_base, rhr_spread, hrv_log_spread, source) on strap RHR scale."""
+    whoop_fallback: tuple[float, float, float, float, str] | None = None
     for n in reversed(normals):
         if n["date"] <= target_date:
             m = n.get("metrics") or {}
             rhr_b = (m.get("resting_hr") or {}).get("baseline")
             hrv_b = (m.get("hrv_ms") or {}).get("baseline")
             if rhr_b is not None and hrv_b is not None:
-                return float(rhr_b), float(hrv_b), 6.0, 0.30, "personal_baseline"
+                if n.get("source") == "strap":
+                    return float(rhr_b), float(hrv_b), 6.0, 0.30, "personal_baseline"
+                if whoop_fallback is None:
+                    rhr_strap = float(rhr_b) - (STRAP_RHR_OFFSET if n.get("source") == "whoop" else 0.0)
+                    whoop_fallback = (rhr_strap, float(hrv_b), 6.0, 0.30, "personal_baseline")
+    if whoop_fallback is not None:
+        return whoop_fallback
 
-    # Fallback when fewer than 14 nights exist: median of prior available nights.
-    prior_rhr = [d.resting_hr for d in days if d.date <= target_date and d.resting_hr]
+    # Fallback when fewer than 14 nights exist: median of prior available nights (normalized to strap RHR scale).
+    prior_rhr = [
+        (d.resting_hr - STRAP_RHR_OFFSET if d.source == "whoop" else d.resting_hr)
+        for d in days if d.date <= target_date and d.resting_hr
+    ]
     prior_hrv = [d.hrv_ms for d in days if d.date <= target_date and d.hrv_ms and d.hrv_ms > 0]
     if prior_rhr and prior_hrv:
         return float(statistics.median(prior_rhr)), float(statistics.median(prior_hrv)), 7.0, 0.35, "short_history"
@@ -114,7 +124,7 @@ def compute_day_stress(
         acts = [s.activity for s in w if s.activity is not None]
         mean_accel = statistics.fmean(accels) if accels else 0.0
         move_frac = sum(1 for a in acts if a in ("walk", "run")) / len(acts) if acts else 0.0
-        in_workout = any(a <= t0 < b or a < t0 + 300 <= b for a, b in spans)
+        in_workout = any(a < t0 + 300 and t0 < b for a, b in spans)
         mean_hr = statistics.fmean(hrs)
         # Exclude active periods (sustained wrist motion >= 0.15 g, walk/run classification, detected workout, or obvious exertion HR).
         if in_workout or mean_accel >= 0.15 or move_frac >= 0.30 or mean_hr >= wake_rhr + 38.0:

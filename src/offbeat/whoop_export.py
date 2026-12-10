@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -119,7 +120,10 @@ def import_export(store, path: str | Path, *, max_unzipped: int | None = None) -
 
 def _num(v: str | None) -> float | None:
     try:
-        return float(v) if v not in (None, "") else None
+        if v in (None, ""):
+            return None
+        val = float(v)
+        return val if math.isfinite(val) else None
     except ValueError:
         return None
 

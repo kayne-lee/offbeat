@@ -51,6 +51,8 @@ def combined_respiratory_rates(store: Store, days: list[Day], tz=None) -> dict[s
     """Merge imported WHOOP respiratory rates with strap RSA-derived respiratory rates."""
     merged = dict(respiratory_rates(store))
     strap_dates = [d.date for d in days if d.source == "strap" and d.asleep_h is not None]
+    for sd in strap_dates:
+        merged.pop(sd, None)
     if strap_dates:
         merged.update(strap_respiratory_rates(store, strap_dates, tz=tz))
     return merged
@@ -236,10 +238,17 @@ def period_report(
     curr_vo2 = [vo2_by_date[d] for d in curr_dates if d in vo2_by_date]
     prev_vo2 = [vo2_by_date[d] for d in prev_dates if d in vo2_by_date]
 
+    curr_rhr = [r for d in curr_days if (r := normalized_rhr(d)) is not None]
+    prev_rhr = [r for d in prev_days if (r := normalized_rhr(d)) is not None]
+
     metrics = {
         "recovery": _metric_delta(_avg_field(curr_days, "recovery", 1), _avg_field(prev_days, "recovery", 1), 1),
         "hrv_ms": _metric_delta(_avg_field(curr_days, "hrv_ms", 1), _avg_field(prev_days, "hrv_ms", 1), 1),
-        "resting_hr": _metric_delta(_avg_field(curr_days, "resting_hr", 1), _avg_field(prev_days, "resting_hr", 1), 1),
+        "resting_hr": _metric_delta(
+            round(statistics.fmean(curr_rhr), 1) if curr_rhr else None,
+            round(statistics.fmean(prev_rhr), 1) if prev_rhr else None,
+            1,
+        ),
         "asleep_h": _metric_delta(_avg_field(curr_days, "asleep_h", 2), _avg_field(prev_days, "asleep_h", 2), 2),
         "sleep_perf": _metric_delta(_avg_field(curr_days, "sleep_perf", 1), _avg_field(prev_days, "sleep_perf", 1), 1),
         "sleep_consistency": _metric_delta(curr_cons, prev_cons, 0),
