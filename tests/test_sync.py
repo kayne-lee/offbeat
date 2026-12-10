@@ -145,3 +145,34 @@ def test_wal_mode_allows_concurrent_reads_during_commit_chunk(tmp_path):
     t.join()
     writer.close()
     assert errors == []
+
+
+def test_concurrent_store_init_on_legacy_db_does_not_deadlock(tmp_path):
+    """16 threads opening Store(db) simultaneously on a user_version=0 DB must not deadlock on WAL upgrade."""
+    import sqlite3
+    import threading
+
+    db = tmp_path / "legacy.db"
+    # Create a legacy rollback-mode DB with user_version=0
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE IF NOT EXISTS dummy (id INTEGER)")
+    con.commit()
+    con.close()
+
+    barrier = threading.Barrier(16)
+    errors: list[Exception] = []
+
+    def opener():
+        try:
+            barrier.wait()
+            with Store(db) as s:
+                s.time_range()
+        except Exception as e:
+            errors.append(e)
+
+    threads = [threading.Thread(target=opener) for _ in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []

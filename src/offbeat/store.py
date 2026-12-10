@@ -7,6 +7,7 @@ import math
 import os
 import sqlite3
 import struct
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -86,6 +87,7 @@ class Sample:
 
 
 SCHEMA_VERSION = 2
+_INIT_LOCK = threading.Lock()
 
 
 class Store:
@@ -93,14 +95,24 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, timeout=15.0)
-        self.db.execute("PRAGMA busy_timeout=15000")
-        ver = self.db.execute("PRAGMA user_version").fetchone()[0]
-        if ver < SCHEMA_VERSION:
-            self.db.execute("PRAGMA journal_mode=WAL")
-            self.db.execute("PRAGMA synchronous=NORMAL")
-            self.db.executescript(SCHEMA)
-            self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-            self.db.commit()
+        try:
+            self.db.execute("PRAGMA busy_timeout=15000")
+            ver = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if ver < SCHEMA_VERSION:
+                with _INIT_LOCK:
+                    ver = self.db.execute("PRAGMA user_version").fetchone()[0]
+                    if ver < SCHEMA_VERSION:
+                        try:
+                            self.db.execute("PRAGMA journal_mode=WAL")
+                            self.db.execute("PRAGMA synchronous=NORMAL")
+                        except sqlite3.OperationalError:
+                            pass  # another process may hold rollback-mode lock; keep going
+                        self.db.executescript(SCHEMA)
+                        self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+                        self.db.commit()
+        except BaseException:
+            self.db.close()
+            raise
 
     def __enter__(self) -> "Store":
         return self
