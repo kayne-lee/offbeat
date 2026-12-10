@@ -102,11 +102,11 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
           <span className={`conn ${syncBadge.cls}`} aria-live="polite"><i aria-hidden="true" />{syncBadge.text}</span>
         </div>
         <dl className="kv-grid">
-          <Kv label="Battery" value={isNum(s?.battery_pct) ? `${s!.battery_pct}%` : "–"} />
-          <Kv label="Firmware" value={s?.firmware ?? "–"} />
-          <Kv label="Unsynced" value={isNum(s?.unsynced_h) ? `${s!.unsynced_h} h` : "–"}
+          <Kv label="Battery" value={isNum(s?.battery_pct) ? `${s!.battery_pct}%` : "-"} />
+          <Kv label="Firmware" value={s?.firmware ?? "-"} />
+          <Kv label="Unsynced" value={isNum(s?.unsynced_h) ? `${s!.unsynced_h} h` : "-"}
             sub={isNum(s?.memory_days) ? `holds ~${s!.memory_days} days` : undefined} />
-          <Kv label="Last sync" value={info ? ago(info.last_sync) : "–"}
+          <Kv label="Last sync" value={info ? ago(info.last_sync) : "-"}
             sub={info?.last_sync_records != null && info.last_sync ? `${info.last_sync_records.toLocaleString()} records` : undefined} />
           <Kv label="Database" value={demo ? "demo" : fmtBytes(info?.db_bytes)}
             sub={info?.imported_days ? `${info.imported_days.toLocaleString()} imported days` : undefined} />
@@ -195,7 +195,7 @@ function LiveWindow({ demo, state, readings, error, busy, onStart, onStop }: {
               style={{ animationDuration: `${beat}s` }}>
               <path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3 1.6-1.8 3.1-3 5.2-3 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z" />
             </svg>
-            <span className="value">{last ? last.hr : "–"}<small>bpm</small></span>
+            <span className="value">{last ? last.hr : "-"}<small>bpm</small></span>
           </div>
           <div className="live-meta">
             <span className="muted small" role="status">{phase}</span>

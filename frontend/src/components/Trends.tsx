@@ -28,13 +28,13 @@ function Card({ spec, summary, onPick }: { spec: TrendSpec; summary: Summary; on
         <div>
           <div className="label">{spec.title}</div>
           <div className="big">
-            {last ? <>{spec.fmt(last[spec.key]!)}{spec.unit && <small>{spec.unit}</small>}</> : "–"}
+            {last ? <>{spec.fmt(last[spec.key]!)}{spec.unit && <small>{spec.unit}</small>}</> : "-"}
           </div>
         </div>
         <div className="aside mono">
           {isNum(avg) && <>avg {spec.fmt(avg)}{unit}</>}
           <br />
-          {vals.length > 1 && <>range {spec.fmt(Math.min(...vals))}–{spec.fmt(Math.max(...vals))}</>}
+          {vals.length > 1 && <>range {spec.fmt(Math.min(...vals))}-{spec.fmt(Math.max(...vals))}</>}
         </div>
       </div>
       <TrendChart rows={rows} spec={spec} avg={avg} onPick={onPick} />

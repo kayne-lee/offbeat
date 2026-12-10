@@ -73,7 +73,7 @@ export function ImportDrop({ demo, maxUpload, onImported, compact }: {
           <strong>{result.saved ? "Imported." : "Demo mode: checked the export, saved nothing."}</strong>
           <p className="small">
             {(c.cycles ?? 0).toLocaleString()} days
-            {result.first && result.last ? ` (${fmtDate(result.first, { month: "short", day: "numeric", year: "numeric" })} – ${fmtDate(result.last, { month: "short", day: "numeric", year: "numeric" })})` : ""}
+            {result.first && result.last ? ` (${fmtDate(result.first, { month: "short", day: "numeric", year: "numeric" })} - ${fmtDate(result.last, { month: "short", day: "numeric", year: "numeric" })})` : ""}
             , {(c.sleeps ?? 0).toLocaleString()} sleeps, {(c.workouts ?? 0).toLocaleString()} workouts,{" "}
             {(c.journal ?? 0).toLocaleString()} journal answers.
             {result.saved && " Nights the strap has no record of now show WHOOP's own scores, and they count toward your recovery baseline."}
@@ -198,10 +198,10 @@ function SettingsWindow({ info, defaultDays, setDefaultDays, onSetup }: {
     <Window title="Settings" className="tool">
       <div className="tool-body">
         <dl className="kv-list">
-          <div><dt className="label">Database</dt><dd className="mono path">{info?.demo ? "Not used in demo mode" : info?.db ?? "–"}</dd></div>
-          <div><dt className="label">Size</dt><dd className="mono">{info?.demo ? "–" : fmtBytes(info?.db_bytes)}</dd></div>
-          <div><dt className="label">Version</dt><dd className="mono">offbeat {info?.version ?? "–"}{info?.demo ? " · demo" : ""}</dd></div>
-          <div><dt className="label">Summary model</dt><dd>{info ? info.ml_available ? "Installed" : "Not installed (ml extra)" : "–"}</dd></div>
+          <div><dt className="label">Database</dt><dd className="mono path">{info?.demo ? "Not used in demo mode" : info?.db ?? "-"}</dd></div>
+          <div><dt className="label">Size</dt><dd className="mono">{info?.demo ? "-" : fmtBytes(info?.db_bytes)}</dd></div>
+          <div><dt className="label">Version</dt><dd className="mono">offbeat {info?.version ?? "-"}{info?.demo ? " · demo" : ""}</dd></div>
+          <div><dt className="label">Summary model</dt><dd>{info ? info.ml_available ? "Installed" : "Not installed (ml extra)" : "-"}</dd></div>
         </dl>
         <div className="field">
           <span className="label" id="default-range">Default range</span>

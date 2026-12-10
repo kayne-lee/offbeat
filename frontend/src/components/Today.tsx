@@ -42,7 +42,7 @@ function Mini({ label, value, unit, badge }: { label: string; value: string; uni
   return (
     <div className="mini">
       <div className="label">{label}{badge}</div>
-      <div className="v">{value}{value !== "–" && unit && <small>{unit}</small>}</div>
+      <div className="v">{value}{value !== "-" && unit && <small>{unit}</small>}</div>
     </div>
   );
 }
@@ -128,28 +128,28 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
           {normal && normal.flags.length > 0 && (
             <div className="normal-banner" role="status">
               <span className="normal-banner-tag mono">Body strain</span>
-              <span>{normal.flags.map((f) => f.text).join(" ")} Observations against your 28-day normal — not a medical diagnosis.</span>
+              <span>{normal.flags.map((f) => f.text).join(" ")} Observations against your 28-day normal, not a medical diagnosis.</span>
             </div>
           )}
           <div className="stats-main">
             <Stat label="Recovery" dot={z}
-              value={isNum(d.recovery) ? <>{d.recovery}<small>%</small></> : "–"}
+              value={isNum(d.recovery) ? <>{d.recovery}<small>%</small></> : "-"}
               sub={rec.text} subTitle={rec.title} />
             <Stat label="Strain" value={fmtNum(d.strain, 1)} sub={avg(b.strain, "", 1)}
               badge={<NormalArrow m={m.strain} digits={1} />} />
             <Stat label="Sleep"
-              value={sl ? <>{sl[0]}<small>h</small> {String(sl[1]).padStart(2, "0")}<small>m</small></> : "–"}
-              sub={d.sleep_start ? `${d.sleep_start}–${d.sleep_end}${isNum(d.sleep_perf) ? ` · ${d.sleep_perf}% of need` : ""}` : ""}
+              value={sl ? <>{sl[0]}<small>h</small> {String(sl[1]).padStart(2, "0")}<small>m</small></> : "-"}
+              sub={d.sleep_start ? `${d.sleep_start}-${d.sleep_end}${isNum(d.sleep_perf) ? ` · ${d.sleep_perf}% of need` : ""}` : ""}
               badge={<NormalArrow m={m.asleep_h} unit=" h" digits={1} />} />
-            <Stat label="HRV" value={isNum(d.hrv_ms) ? <>{fmtNum(d.hrv_ms)}<small>ms</small></> : "–"}
+            <Stat label="HRV" value={isNum(d.hrv_ms) ? <>{fmtNum(d.hrv_ms)}<small>ms</small></> : "-"}
               sub={avg(b.hrv_ms, " ms")}
               badge={<NormalArrow m={m.hrv_ms} unit=" ms" digits={0} />} />
           </div>
           <div className="stats-minor">
             <Mini label="Resting HR" value={fmtNum(d.resting_hr)} unit="bpm"
               badge={<NormalArrow m={m.resting_hr} unit=" bpm" digits={1} />} />
-            <Mini label="Sleep need" value={isNum(d.sleep_need_h) ? fmtH(d.sleep_need_h) : "–"} />
-            <Mini label="Steps" value={d.source === "whoop" ? "–" : fmtNum(d.steps)}
+            <Mini label="Sleep need" value={isNum(d.sleep_need_h) ? fmtH(d.sleep_need_h) : "-"} />
+            <Mini label="Steps" value={d.source === "whoop" ? "-" : fmtNum(d.steps)}
               badge={d.source === "whoop" ? undefined : <NormalArrow m={m.steps} digits={0} />} />
             <Mini label="Max HR" value={fmtNum(d.max_hr)} unit="bpm" />
             <Mini label="Skin temp" value={fmtNum(d.skin_temp_c, 1)} unit="°C"
@@ -177,7 +177,7 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
                         <div className="activity-title">
                           <span>{a.label}</span>
                           <span className="mono activity-sub">
-                            {a.start}–{a.end} · {a.duration_min}m · avg {a.avg_hr ?? "–"} bpm
+                            {a.start}-{a.end} · {a.duration_min}m · avg {a.avg_hr ?? "-"} bpm
                             {isNum(a.strain) ? ` · strain ${a.strain.toFixed(1)}` : ""}
                           </span>
                         </div>

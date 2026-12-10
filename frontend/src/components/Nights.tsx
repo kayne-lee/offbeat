@@ -75,18 +75,18 @@ export function Nights({ days, normals, selected, filter, setFilter, onPick }: {
                             return <span className="flag-pill mono" title={`Body strain: ${text}`} aria-label={`Body strain: ${text}`}>!</span>;
                           })()}
                         </td>
-                        <td className="t">{r.sleep_start ?? "–"}</td>
-                        <td className="t">{r.sleep_end ?? "–"}</td>
-                        <td className="num">{isNum(r.asleep_h) ? fmtH(r.asleep_h) : "–"}</td>
-                        <td className="num">{isNum(r.sleep_perf) ? `${r.sleep_perf}%` : "–"}</td>
+                        <td className="t">{r.sleep_start ?? "-"}</td>
+                        <td className="t">{r.sleep_end ?? "-"}</td>
+                        <td className="num">{isNum(r.asleep_h) ? fmtH(r.asleep_h) : "-"}</td>
+                        <td className="num">{isNum(r.sleep_perf) ? `${r.sleep_perf}%` : "-"}</td>
                         <td className="num">{fmtNum(r.hrv_ms)}</td>
                         <td className="num">{fmtNum(r.resting_hr)}</td>
                         <td className="num">
-                          <span className="rec">{z && <i className={`zone-dot zone-${z}`} />}{isNum(r.recovery) ? `${r.recovery}%` : "–"}</span>
+                          <span className="rec">{z && <i className={`zone-dot zone-${z}`} />}{isNum(r.recovery) ? `${r.recovery}%` : "-"}</span>
                         </td>
                         <td className="num">{fmtNum(r.strain, 1)}</td>
                         <td className="num">{fmtNum(r.steps)}</td>
-                        <td className="src">{r.source ? <span className={`src-chip src-${r.source}`}>{r.source === "whoop" ? "WHOOP export" : "Strap"}</span> : "–"}</td>
+                        <td className="src">{r.source ? <span className={`src-chip src-${r.source}`}>{r.source === "whoop" ? "WHOOP export" : "Strap"}</span> : "-"}</td>
                       </tr>
                     );
                   })}
