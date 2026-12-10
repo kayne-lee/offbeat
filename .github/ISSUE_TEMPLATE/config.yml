@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: GitHub Discussions
+    url: https://github.com/kayne-lee/offbeat/discussions
+    about: Ask questions, share ideas, or report how Offbeat behaves with your strap and firmware.
   - name: Disclaimer & Safety Notes
     url: https://github.com/kayne-lee/offbeat/blob/main/DISCLAIMER.md
     about: Read Offbeat's interoperability, privacy, and non-medical disclaimer.
