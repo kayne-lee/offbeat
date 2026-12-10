@@ -38,9 +38,16 @@ export function ago(ts: number | null): string {
   if (!ts) return "never";
   const s = Date.now() / 1000 - ts;
   if (s < 90) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} minutes ago`;
-  if (s < 86400 * 1.5) return `${Math.round(s / 3600)} hours ago`;
-  return `${Math.round(s / 86400)} days ago`;
+  if (s < 3600) {
+    const m = Math.round(s / 60);
+    return `${m} ${m === 1 ? "minute" : "minutes"} ago`;
+  }
+  if (s < 86400 * 1.5) {
+    const h = Math.round(s / 3600);
+    return `${h} ${h === 1 ? "hour" : "hours"} ago`;
+  }
+  const d = Math.round(s / 86400);
+  return `${d} ${d === 1 ? "day" : "days"} ago`;
 }
 
 export const hasData = (d: Day | undefined) => !!d && (isNum(d.asleep_h) || isNum(d.coverage_h));
