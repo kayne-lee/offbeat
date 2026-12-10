@@ -14,8 +14,15 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .. import __version__
+from ..activities import (
+    PersonalSportModel,
+    SPORT_CATALOG,
+    load_activity_feedback,
+    merge_activities,
+    save_activity_feedback,
+)
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
-from ..fitness import save_workout_label
+from ..fitness import detect_workouts, load_workout_labels, normalized_rhr, save_workout_label
 from ..journal import compute_journal_impacts, load_entries, log_entry
 from ..life import build_life_overview, log_period_start
 from ..metrics import compute_days, main_sleep_samples
@@ -33,7 +40,7 @@ API_VERSION = 2
 NOT_FOUND_API_MSG = "Endpoint not found. If you updated Offbeat, stop `offbeat web` (Ctrl-C) and start it again."
 POST_ROUTES = {
     "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
-    "/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle",
+    "/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle",
 }
 ML_MISSING = (
     "The written summary needs the ml extra. Stop the dashboard, install with "
@@ -128,13 +135,30 @@ class App:
     def day(self, date: str) -> dict:
         d = dt.date.fromisoformat(date)
         if self.demo:
-            return {"date": date, "minutes": demo.minutes(date)}
+            return {"date": date, "minutes": demo.minutes(date), "activities": [], "sport_catalog": list(SPORT_CATALOG)}
         tz = dt.datetime.now().astimezone().tzinfo
         start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(20), tz).timestamp())
         end = int(dt.datetime.combine(d + dt.timedelta(days=1), dt.time(0), tz).timestamp())
+        day_start = int(dt.datetime.combine(d, dt.time(0), tz).timestamp())
         store = Store(self.db)
         try:
+            store.backfill_imu(day_start, end)
             samples = store.samples(start, end)
+            day_samples = [s for s in samples if s.t >= day_start]
+            activities: list[dict] = []
+            if day_samples:
+                profile = load_profile(store)
+                recent_days = compute_days(store, 14, tz=tz, today=d)
+                obs_max = [x.max_hr for x in recent_days if x.max_hr is not None]
+                hr_max = profile.max_hr_info(obs_max, today=d)["max_hr"]
+                rhrs = [r for x in recent_days if (r := normalized_rhr(x)) is not None]
+                rhr_med = statistics.median(rhrs) if rhrs else None
+                activities = detect_workouts(
+                    day_samples, profile, hr_max, rhr_med, tz=tz,
+                    labels=load_workout_labels(store), today=d,
+                    personal=PersonalSportModel.from_store(store),
+                    feedback=load_activity_feedback(store),
+                )
         finally:
             store.close()
         buckets: dict[int, list] = {}
@@ -147,7 +171,7 @@ class App:
             sleep = sum(1 for s in group if s.state == "SLEEP") > len(group) / 2
             minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
                             "state": "SLEEP" if sleep else "WAKE"})
-        return {"date": date, "minutes": minutes}
+        return {"date": date, "minutes": minutes, "activities": activities, "sport_catalog": list(SPORT_CATALOG)}
 
     def recovery_model(self) -> dict:
         if self.demo:
@@ -240,7 +264,48 @@ class App:
     def workout_label_post(self, body: dict) -> dict:
         store = Store(self.db)
         try:
-            return save_workout_label(store, str(body.get("workout_id") or ""), str(body.get("label") or ""), body.get("notes"))
+            wid = str(body.get("workout_id") or "")
+            label = str(body.get("label") or "")
+            saved = save_workout_label(store, wid, label, body.get("notes"))
+            save_activity_feedback(
+                store, wid, "confirmed", label=saved["label"], notes=saved.get("notes"),
+                start_ts=body.get("start_ts"), end_ts=body.get("end_ts"),
+                features=body.get("features") if isinstance(body.get("features"), dict) else None,
+            )
+            return saved
+        finally:
+            store.close()
+
+    def workout_feedback_post(self, body: dict) -> dict:
+        action = str(body.get("action") or "").strip().lower()
+        store = Store(self.db)
+        try:
+            if action == "merge":
+                ids = body.get("workout_ids") or []
+                if not isinstance(ids, list) or len(ids) < 2:
+                    raise ValueError("workout_ids must be a list of at least 2 IDs")
+                start_ts = int(body["start_ts"])
+                end_ts = int(body["end_ts"])
+                return merge_activities(
+                    store, [str(x) for x in ids], start_ts=start_ts, end_ts=end_ts,
+                    label=body.get("label"), features=body.get("features") if isinstance(body.get("features"), dict) else None,
+                )
+            wid = str(body.get("workout_id") or "").strip()
+            if not wid:
+                raise ValueError("workout_id is required")
+            if action == "dismiss":
+                return save_activity_feedback(store, wid, "dismissed")
+            if action in ("confirm", "relabel"):
+                label = str(body.get("label") or "").strip()
+                if not label:
+                    raise ValueError("label is required")
+                save_workout_label(store, wid, label, body.get("notes"))
+                return save_activity_feedback(
+                    store, wid, "confirmed", label=label, notes=body.get("notes"),
+                    start_ts=body.get("start_ts"), end_ts=body.get("end_ts"),
+                    features=body.get("features") if isinstance(body.get("features"), dict) else None,
+                )
+            raise ValueError("action must be confirm, relabel, dismiss, or merge")
         finally:
             store.close()
 
@@ -527,7 +592,7 @@ def _handler(app: App):
                     return self._json({"error": "days must be a number"}, 400)
                 started = app.summarizer.start(n)
                 return self._json(app.summarizer.snapshot(), 202 if started else 409)
-            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/cycle"):
+            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle"):
                 if app.demo:
                     return self._json({"error": "Edits are off in demo mode."}, 409)
                 try:
@@ -537,6 +602,8 @@ def _handler(app: App):
                         return self._json(app.journal_post(body))
                     if path == "/api/workouts/label":
                         return self._json(app.workout_label_post(body))
+                    if path == "/api/workouts/feedback":
+                        return self._json(app.workout_feedback_post(body))
                     if path == "/api/cycle":
                         return self._json(app.cycle_post(body))
                 except (KeyError, ValueError) as e:

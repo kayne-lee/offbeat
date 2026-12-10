@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
-import type { Day, NormalDay, NormalMetric, RecoveryModelInfo, Summary } from "../api";
+import { useState, type ReactNode } from "react";
+import { api, type Day, type DetectedActivity, type NormalDay, type NormalMetric, type RecoveryModelInfo, type Summary } from "../api";
 import { fmtH, fmtLong, fmtNum, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
+import { useDayMinutes } from "../hooks";
 import { HeartRateChart } from "./HeartRateChart";
 import { SleepStagesChart } from "./SleepStagesChart";
 import { Chevron, Window } from "./Window";
@@ -80,6 +81,30 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   const sl = hm(d.asleep_h);
   const m = normal?.metrics ?? {};
   const rec = recoverySub(d, z, recoveryModel);
+  const { activities, sportCatalog, refresh: refreshDay } = useDayMinutes(day?.date ?? null, reloadKey);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const sendFeedback = async (
+    act: DetectedActivity,
+    action: "confirm" | "relabel" | "dismiss",
+    label?: string,
+  ) => {
+    if (summary.demo) return;
+    setBusyId(act.id);
+    try {
+      await api.workoutFeedback({
+        action,
+        workout_id: act.id,
+        label: label ?? act.label,
+        start_ts: act.start_ts,
+        end_ts: act.end_ts,
+        features: act.features ?? null,
+      });
+      refreshDay();
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const nav = (
     <div className="day-nav">
@@ -135,9 +160,63 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
           <div className="chart-block">
             <div className="chart-head">
               <span className="label">Heart rate</span>
-              <span className="legend mono"><i className="swatch swatch-sleep" />asleep</span>
+              <span className="legend mono">
+                <i className="swatch swatch-sleep" />asleep
+                {activities.length > 0 && <><i className="swatch swatch-activity" style={{ marginLeft: 10 }} />activity</>}
+              </span>
             </div>
-            <HeartRateChart date={day?.date ?? null} reloadKey={reloadKey} imported={day?.source === "whoop"} />
+            <HeartRateChart date={day?.date ?? null} reloadKey={reloadKey} imported={day?.source === "whoop"} activities={activities} />
+            {activities.length > 0 && (
+              <div className="today-activities">
+                {activities.map((a) => {
+                  const confirmed = a.feedback_status === "confirmed";
+                  const alts = (a.candidates ?? []).filter((c) => c.sport !== a.label).slice(0, 2);
+                  return (
+                    <div key={a.id} className="activity-card">
+                      <div className="activity-meta">
+                        <div className="activity-title">
+                          <span>{a.label}</span>
+                          <span className="mono activity-sub">
+                            {a.start}–{a.end} · {a.duration_min}m · avg {a.avg_hr ?? "–"} bpm
+                            {isNum(a.strain) ? ` · strain ${a.strain.toFixed(1)}` : ""}
+                          </span>
+                        </div>
+                        {a.reason && <div className="activity-sub">{a.reason}</div>}
+                      </div>
+                      {!summary.demo && (
+                        <div className="activity-actions">
+                          {!confirmed && (
+                            <button type="button" className="activity-pill is-primary" disabled={busyId === a.id}
+                              onClick={() => sendFeedback(a, "confirm")}>
+                              Confirm
+                            </button>
+                          )}
+                          {alts.map((c) => (
+                            <button key={c.sport} type="button" className="activity-pill" disabled={busyId === a.id}
+                              onClick={() => sendFeedback(a, "relabel", c.sport)}>
+                              {c.sport}
+                            </button>
+                          ))}
+                          {sportCatalog.length > 0 && (
+                            <select className="activity-select" aria-label={`Change sport for ${a.label}`}
+                              value={sportCatalog.includes(a.label) ? a.label : ""}
+                              disabled={busyId === a.id}
+                              onChange={(ev) => ev.target.value && sendFeedback(a, "relabel", ev.target.value)}>
+                              <option value="" disabled>Switch sport…</option>
+                              {sportCatalog.map((s) => <option key={s} value={s}>{s}</option>)}
+                            </select>
+                          )}
+                          <button type="button" className="activity-pill" disabled={busyId === a.id}
+                            onClick={() => sendFeedback(a, "dismiss")} title="Hide false positive">
+                            Dismiss
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <SleepStagesChart day={day} reloadKey={reloadKey} demo={summary.demo} />
         </div>

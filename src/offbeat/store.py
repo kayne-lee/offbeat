@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +35,16 @@ CREATE TABLE IF NOT EXISTS biometrics (
     activity     TEXT,
     steps        INTEGER,
     dyn_accel_g  REAL,
+    PRIMARY KEY (unix_s, record_index)
+);
+
+CREATE TABLE IF NOT EXISTS biometrics_imu (
+    unix_s       INTEGER NOT NULL,
+    record_index INTEGER NOT NULL,
+    gravity_x_g  REAL,
+    gravity_y_g  REAL,
+    gravity_z_g  REAL,
+    cadence_raw  INTEGER,
     PRIMARY KEY (unix_s, record_index)
 );
 
@@ -67,6 +79,10 @@ class Sample:
     steps: int | None
     activity: str | None = None
     dyn_accel_g: float | None = None
+    gravity_x: float | None = None
+    gravity_y: float | None = None
+    gravity_z: float | None = None
+    cadence_raw: int | None = None
 
 
 class Store:
@@ -93,13 +109,24 @@ class Store:
                     (hashlib.sha1(raw).digest(), d.get("packet_type"), d.get("layout"), d.get("unix_s"), raw, now),
                 )
                 if d.get("layout") == 18 and d.get("unix_s"):
+                    rec_idx = d.get("record_index") or 0
                     cur = self.db.execute(
                         "INSERT OR IGNORE INTO biometrics VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (d["unix_s"], d.get("record_index") or 0, d.get("heart_rate") or None, json.dumps(d.get("rr_ms") or []),
+                        (d["unix_s"], rec_idx, d.get("heart_rate") or None, json.dumps(d.get("rr_ms") or []),
                          d.get("skin_temp_c"), d.get("spo2_percent"), d.get("band_state"), d.get("activity_class"),
                          d.get("step_counter"), d.get("dynamic_accel_g")),
                     )
                     new += cur.rowcount
+                    gx, gy, gz = d.get("gravity_x_g"), d.get("gravity_y_g"), d.get("gravity_z_g")
+                    gx = gx if isinstance(gx, (int, float)) and math.isfinite(gx) else None
+                    gy = gy if isinstance(gy, (int, float)) and math.isfinite(gy) else None
+                    gz = gz if isinstance(gz, (int, float)) and math.isfinite(gz) else None
+                    cad = d.get("cadence_raw")
+                    if gx is not None or gy is not None or gz is not None or cad is not None:
+                        self.db.execute(
+                            "INSERT OR IGNORE INTO biometrics_imu VALUES (?, ?, ?, ?, ?, ?)",
+                            (d["unix_s"], rec_idx, gx, gy, gz, cad),
+                        )
         return new
 
     def log_sync(self, started: float, chunks: int, records: int, complete: bool) -> None:
@@ -108,10 +135,55 @@ class Store:
 
     def samples(self, start: int, end: int) -> list[Sample]:
         rows = self.db.execute(
-            "SELECT unix_s, heart_rate, rr_ms, skin_temp_c, spo2_percent, band_state, steps, activity, dyn_accel_g "
-            "FROM biometrics WHERE unix_s >= ? AND unix_s < ? ORDER BY unix_s, record_index", (start, end))
-        return [Sample(t, hr, tuple(json.loads(rr or "[]")), skin, spo2, state, steps, activity, dyn_accel_g)
-                for t, hr, rr, skin, spo2, state, steps, activity, dyn_accel_g in rows]
+            "SELECT b.unix_s, b.heart_rate, b.rr_ms, b.skin_temp_c, b.spo2_percent, b.band_state, "
+            "       b.steps, b.activity, b.dyn_accel_g, i.gravity_x_g, i.gravity_y_g, i.gravity_z_g, i.cadence_raw "
+            "FROM biometrics b "
+            "LEFT JOIN biometrics_imu i ON i.unix_s = b.unix_s AND i.record_index = b.record_index "
+            "WHERE b.unix_s >= ? AND b.unix_s < ? ORDER BY b.unix_s, b.record_index",
+            (start, end),
+        )
+        return [Sample(t, hr, tuple(json.loads(rr or "[]")), skin, spo2, state, steps, activity, dyn_accel_g,
+                       gx, gy, gz, cad)
+                for t, hr, rr, skin, spo2, state, steps, activity, dyn_accel_g, gx, gy, gz, cad in rows]
+
+    def backfill_imu(self, start: int | None = None, end: int | None = None) -> int:
+        """Backfill biometrics_imu (gravity X/Y/Z and cadence_raw) from already-stored Layout 18 frames."""
+        where = ["f.layout = 18", "f.unix_s IS NOT NULL"]
+        params: list[int] = []
+        if start is not None:
+            where.append("f.unix_s >= ?")
+            params.append(start)
+        if end is not None:
+            where.append("f.unix_s < ?")
+            params.append(end)
+        sql = (
+            "SELECT f.unix_s, f.raw FROM frames f "
+            "LEFT JOIN biometrics_imu i ON i.unix_s = f.unix_s "
+            f"WHERE {' AND '.join(where)} AND i.unix_s IS NULL"
+        )
+        raws = self.db.execute(sql, params).fetchall()
+        if not raws:
+            return 0
+        rows_to_insert: list[tuple] = []
+        for unix_s, raw in raws:
+            if not raw or len(raw) < 61:
+                continue
+            rec_idx = struct.unpack_from("<I", raw, 11)[0]
+            gx, gy, gz = struct.unpack_from("<fff", raw, 45)
+            cad = struct.unpack_from("<H", raw, 59)[0]
+            gx = gx if math.isfinite(gx) else None
+            gy = gy if math.isfinite(gy) else None
+            gz = gz if math.isfinite(gz) else None
+            if gx is not None or gy is not None or gz is not None or cad is not None:
+                rows_to_insert.append((unix_s, rec_idx, gx, gy, gz, cad))
+        if not rows_to_insert:
+            return 0
+        with self.db:
+            cur = self.db.executemany(
+                "INSERT OR IGNORE INTO biometrics_imu VALUES (?, ?, ?, ?, ?, ?)",
+                rows_to_insert,
+            )
+            return cur.rowcount
 
     def time_range(self) -> tuple[int, int] | None:
         lo, hi = self.db.execute("SELECT MIN(unix_s), MAX(unix_s) FROM biometrics").fetchone()

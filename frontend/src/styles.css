@@ -224,6 +224,7 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .legend { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .swatch { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
 .swatch-sleep { background: var(--sleep); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.swatch-activity { background: rgba(245, 158, 11, 0.24); box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.55); }
 .chart { position: relative; }
 .chart svg { display: block; max-width: 100%; overflow: visible; }
 .chart svg text { user-select: none; }
@@ -234,6 +235,28 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .series-accent { stroke: var(--accent); stroke-width: 2; }
 .avg-line { stroke: var(--muted); stroke-dasharray: 3 4; stroke-width: 1; }
 .sleep-band { fill: var(--sleep); }
+.activity-band { fill: rgba(245, 158, 11, 0.16); }
+
+.today-activities { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.activity-card {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-radius: 10px; background: var(--surface-2, rgba(255,255,255,0.03));
+  border: 1px solid var(--border);
+}
+.activity-meta { display: flex; flex-direction: column; gap: 2px; min-width: 180px; }
+.activity-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.activity-sub { font-size: 11.5px; color: var(--muted); }
+.activity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.activity-pill {
+  font-size: 11px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--fg); cursor: pointer;
+}
+.activity-pill:hover { border-color: var(--accent); }
+.activity-pill.is-primary { background: var(--accent-soft); border-color: var(--accent); }
+.activity-select {
+  font-size: 11px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface, #111); color: var(--fg);
+}
 .cursor line { stroke: var(--muted); stroke-width: 1; }
 .cursor circle { fill: var(--surface); stroke: var(--fg); stroke-width: 2; }
 .bar { fill: var(--fg); opacity: .85; }

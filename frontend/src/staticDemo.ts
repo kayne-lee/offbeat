@@ -1,4 +1,5 @@
 import type {
+  DayDetail,
   ImportResult,
   Info,
   LifeOverview,
@@ -49,7 +50,7 @@ export const staticDemoApi = {
     const slice = b.summary.days.slice(-Math.max(1, days));
     return { ...b.summary, days: slice };
   },
-  async day(date: string): Promise<{ date: string; minutes: Minute[] }> {
+  async day(date: string): Promise<DayDetail> {
     const b = await loadBundle();
     if (b.days_detail[date]) return b.days_detail[date];
     const keys = Object.keys(b.days_detail);
@@ -96,6 +97,9 @@ export const staticDemoApi = {
     const b = await loadBundle();
     const w = b.life.workouts.find((x) => x.id === workout_id);
     if (w) w.label = label;
+    return {};
+  },
+  async workoutFeedback(): Promise<{ error?: string }> {
     return {};
   },
   async logCycle(start_date: string): Promise<{ error?: string }> {
