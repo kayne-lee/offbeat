@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
+
+log = logging.getLogger(__name__)
 
 PAGES_PER_HOUR = 245  # wearable5.0 FINDINGS: the strap writes ~245 history pages an hour
 SCAN_TIMEOUT = 20.0
@@ -68,9 +71,14 @@ async def connect(scan_timeout: float = SCAN_TIMEOUT, pairing_timeout: float = P
     """A connected StrapLink. Connecting always gives up eventually, even if macOS leaves a request hanging."""
     from .ble import StrapLink
 
+    total_timeout = scan_timeout + pairing_timeout + CONNECT_TIMEOUT
     link = StrapLink(scan_timeout=scan_timeout, pairing_wait=pairing_timeout)
     try:
-        await asyncio.wait_for(link.__aenter__(), scan_timeout + pairing_timeout + CONNECT_TIMEOUT)
+        try:
+            await asyncio.wait_for(link.__aenter__(), total_timeout)
+        except asyncio.TimeoutError:
+            log.warning("Strap connect timed out after %.1fs", total_timeout)
+            raise
         yield link
     finally:
         await link.__aexit__()

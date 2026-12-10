@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
+import logging
 import math
 import queue
 import random
@@ -15,16 +17,43 @@ import threading
 import time
 from typing import Callable
 
+from .. import strap
 from ..ops import read_strap_status, start_live_hr, stop_live_hr
 from ..store import Store
 
+log = logging.getLogger(__name__)
+
 OP_NAMES = {"sync": "a sync", "status": "a strap check", "live": "live heart rate"}
+DEFAULT_CONNECT_TIMEOUT = strap.SCAN_TIMEOUT + strap.PAIRING_TIMEOUT + strap.CONNECT_TIMEOUT
 
 
 def default_link():
     from ..ble import StrapLink
 
     return StrapLink()
+
+
+@contextlib.asynccontextmanager
+async def _open_link(link_factory: Callable, timeout: float):
+    """Enter a StrapLink with a hard timeout so a hung CoreBluetooth connect cannot hold StrapGate forever."""
+    link = link_factory()
+    try:
+        link_obj = await asyncio.wait_for(link.__aenter__(), timeout)
+    except BaseException as exc:
+        if isinstance(exc, asyncio.TimeoutError):
+            log.warning("Web strap connect timed out after %.1fs; cleaning up link", timeout)
+        try:
+            await link.__aexit__(type(exc), exc, exc.__traceback__)
+        except Exception as cleanup_exc:
+            log.warning("Error cleaning up strap link after %s: %s", type(exc).__name__, cleanup_exc)
+        raise
+    try:
+        yield link_obj
+    except BaseException as exc:
+        await link.__aexit__(type(exc), exc, exc.__traceback__)
+        raise
+    else:
+        await link.__aexit__(None, None, None)
 
 
 def describe_error(e: BaseException) -> tuple[str, str]:
@@ -38,6 +67,8 @@ def describe_error(e: BaseException) -> tuple[str, str]:
         return "not_paired", msg
     if isinstance(e, StrapNotFound):
         return "not_found", msg
+    if isinstance(e, (asyncio.TimeoutError, TimeoutError)):
+        return "error", strap.MESSAGES["strap_timeout"]
     low = f"{type(e).__name__} {msg}".lower()
     if "bluetooth" in low and any(w in low for w in ("not available", "notavailable", "powered off", "turned off",
                                                      "unauthorized", "not authorized", "denied")):
@@ -56,14 +87,17 @@ class StrapGate:
         """Take the strap for `op`. Returns None on success, or the operation already holding it."""
         with self._lock:
             if self.holder:
+                log.debug("StrapGate busy: %s requested while %s holds gate", op, self.holder)
                 return self.holder
             self.holder = op
+            log.debug("StrapGate acquired by %s", op)
             return None
 
     def release(self, op: str) -> None:
         with self._lock:
             if self.holder == op:
                 self.holder = None
+                log.debug("StrapGate released by %s", op)
 
     def busy_message(self, holder: str) -> str:
         return f"The strap is busy with {OP_NAMES.get(holder, holder)}. Try again when it finishes."
@@ -86,13 +120,15 @@ class _Job:
 class SyncJob(_Job):
     """One strap sync at a time, run in a background thread, with progress the page can poll."""
 
-    def __init__(self, db: str, gate: StrapGate | None = None, link_factory: Callable = default_link) -> None:
+    def __init__(self, db: str, gate: StrapGate | None = None, link_factory: Callable = default_link,
+                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         super().__init__({"running": False, "phase": None, "message": None, "error": None, "error_kind": None,
                           "chunks": 0, "records": 0, "newest": None, "started_at": None, "finished_at": None,
                           "complete": None})
         self.db = db
         self.gate = gate or StrapGate()
         self.link_factory = link_factory
+        self.connect_timeout = connect_timeout
 
     def start(self) -> bool:
         with self.lock:
@@ -107,10 +143,12 @@ class SyncJob(_Job):
         return True
 
     def _run(self) -> None:
+        log.info("SyncJob started")
         try:
             asyncio.run(self._sync())
         except Exception as e:  # shown on the page; the server keeps running
             kind, msg = describe_error(e)
+            log.warning("SyncJob failed (%s): %s", kind, msg)
             self._set(error=msg, error_kind=kind, message=None, phase="failed")
         finally:
             self._set(running=False, finished_at=time.time())
@@ -121,7 +159,7 @@ class SyncJob(_Job):
 
         store = Store(self.db)
         try:
-            async with self.link_factory() as link:
+            async with _open_link(self.link_factory, self.connect_timeout) as link:
                 self._set(message=f"Connected to {link.name}", phase="connected")
                 await link.request(145, b"\x01")
 
@@ -132,6 +170,8 @@ class SyncJob(_Job):
                 sync = HistorySync(store, link.send, progress)
                 link.listeners.append(sync.feed)
                 result = await sync.run()
+                log.info("SyncJob finished: complete=%s chunks=%d records=%d",
+                         result.complete, result.chunks, result.records)
                 self._set(message="Sync complete" if result.complete else "Stopped early; sync again to continue",
                           records=result.records, chunks=result.chunks, complete=result.complete, phase="done")
         finally:
@@ -141,12 +181,14 @@ class SyncJob(_Job):
 class StatusJob(_Job):
     """`offbeat status` in the background: connects, reads battery, firmware and unsynced hours, disconnects."""
 
-    def __init__(self, gate: StrapGate, link_factory: Callable = default_link, demo: bool = False) -> None:
+    def __init__(self, gate: StrapGate, link_factory: Callable = default_link, demo: bool = False,
+                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         super().__init__({"running": False, "ok": None, "strap": None, "error": None, "error_kind": None,
                           "checked_at": None, "simulated": demo})
         self.gate = gate
         self.link_factory = link_factory
         self.demo = demo
+        self.connect_timeout = connect_timeout
 
     def start(self) -> bool:
         with self.lock:
@@ -157,11 +199,14 @@ class StatusJob(_Job):
         return True
 
     def _run(self) -> None:
+        log.info("StatusJob started (demo=%s)", self.demo)
         try:
-            strap = asyncio.run(self._check())
-            self._set(ok=True, strap=strap)
+            strap_info = asyncio.run(self._check())
+            log.info("StatusJob succeeded: strap=%s", strap_info.get("name"))
+            self._set(ok=True, strap=strap_info)
         except Exception as e:
             kind, msg = describe_error(e)
+            log.warning("StatusJob failed (%s): %s", kind, msg)
             self._set(ok=False, strap=None, error=msg, error_kind=kind)
         finally:
             self._set(running=False, checked_at=time.time())
@@ -172,7 +217,7 @@ class StatusJob(_Job):
             await asyncio.sleep(0.8)
             return {"name": "WHOOP (demo)", "battery_pct": 76, "firmware": "41.17.2.0", "unsynced_h": 9.5,
                     "memory_days": 21}
-        async with self.link_factory() as link:
+        async with _open_link(self.link_factory, self.connect_timeout) as link:
             return await read_strap_status(link)
 
 
@@ -185,12 +230,14 @@ class LiveJob(_Job):
     IDLE_SECONDS = 20
     NO_DATA_SECONDS = 12
 
-    def __init__(self, gate: StrapGate, link_factory: Callable = default_link, demo: bool = False) -> None:
+    def __init__(self, gate: StrapGate, link_factory: Callable = default_link, demo: bool = False,
+                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
         super().__init__({"running": False, "phase": "idle", "name": None, "started_at": None, "error": None,
                           "error_kind": None, "warning": None, "simulated": demo, "last": None})
         self.gate = gate
         self.link_factory = link_factory
         self.demo = demo
+        self.connect_timeout = connect_timeout
         self.subscribers: list[queue.Queue] = []
         self.recent: collections.deque = collections.deque(maxlen=300)
         self._stop = threading.Event()
@@ -252,11 +299,14 @@ class LiveJob(_Job):
         self._stop.set()
 
     def _run(self) -> None:
+        log.info("LiveJob started (demo=%s)", self.demo)
         try:
             asyncio.run(self._simulate() if self.demo else self._stream())
+            log.info("LiveJob stopped")
             self._set(running=False, phase="stopped")
         except Exception as e:
             kind, msg = describe_error(e)
+            log.warning("LiveJob failed (%s): %s", kind, msg)
             self._set(running=False, phase="failed", error=msg, error_kind=kind)
         finally:
             self.gate.release("live")
@@ -280,7 +330,7 @@ class LiveJob(_Job):
                                   "may not work on this firmware. Make sure the strap is on your wrist.")
 
     async def _stream(self) -> None:
-        async with self.link_factory() as link:
+        async with _open_link(self.link_factory, self.connect_timeout) as link:
             self._set(phase="streaming", name=link.name)
             await start_live_hr(link, self._reading)
             try:
@@ -288,8 +338,8 @@ class LiveJob(_Job):
             finally:
                 try:
                     await stop_live_hr(link)
-                except Exception:  # the link may already be gone; disconnecting is what matters
-                    pass
+                except Exception as exc:  # the link may already be gone; disconnecting is what matters
+                    log.debug("stop_live_hr failed on exit: %s", exc)
 
     async def _simulate(self) -> None:
         """Made-up readings for --demo, so the view can be tried without a strap."""

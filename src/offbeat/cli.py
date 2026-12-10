@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import datetime as dt
 import json
+import logging
 import sqlite3
 import sys
 import time
@@ -14,9 +15,12 @@ from . import strap
 from .baselines import WINDOW_DAYS, assess, marker, report_notes, respiratory_rates
 from .data import database_info
 from .jsonout import document, emit, timestamp
+from .log import configure_logging
 from .metrics import compute_days
 from .ops import start_live_hr, stop_live_hr, write_daily_csv, write_seconds_csv
 from .store import DEFAULT_DB, Store
+
+log = logging.getLogger(__name__)
 
 
 def _fmt_time(t: int | float | None) -> str:
@@ -25,6 +29,7 @@ def _fmt_time(t: int | float | None) -> str:
 
 def _fail(args, code: str, message: str) -> int:
     """One line on stderr, or the command's --json document with the error in it."""
+    log.warning("Command %s failed (%s): %s", getattr(args, "cmd", "?"), code, message)
     if getattr(args, "json", False):
         extra = {}
         if args.cmd == "status":  # still say what's here when the strap can't be reached
@@ -263,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="offbeat", description="Offbeat: use your WHOOP 5.0 / MG strap on your Mac, offline.")
     ap.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--db", default=str(DEFAULT_DB), help=f"SQLite database (default: {DEFAULT_DB})")
+    ap.add_argument("-v", "--verbose", action="count", default=0,
+                    help="verbose operational logs to stderr (-v info, -vv debug)")
+    ap.add_argument("--log-file", default=None,
+                    help="rotating log file path, or 'none' to disable file logging")
     sub = ap.add_subparsers(dest="cmd", required=False)
     p = sub.add_parser("sync", help="download stored history from the strap into the local database")
     p.add_argument("--max-minutes", type=float, default=60)
@@ -346,15 +355,20 @@ def main(argv: list[str] | None = None) -> int:
         print("\nQuickstart: `offbeat web --demo` to preview, `offbeat doctor` to check setup, `offbeat sync` to sync.")
         return 0
 
+    configure_logging(verbosity=args.verbose, log_file=args.log_file, db_path=args.db)
+    log.debug("Running CLI command=%s", args.cmd)
+
     try:
         return _run(args)
     except KeyboardInterrupt:
+        log.info("Command %s interrupted", args.cmd)
         return 130
     except sqlite3.Error as e:
         return _fail(args, "database_error", f"database {args.db}: {e}. Run `offbeat doctor`.")
     except OSError as e:
         return _fail(args, "os_error", str(e))
     except Exception as e:
+        log.exception("Unhandled error in command %s", args.cmd)
         if not getattr(args, "json", False):
             raise
         return _fail(args, "internal_error", f"{type(e).__name__}: {' '.join(str(e).split())}")
