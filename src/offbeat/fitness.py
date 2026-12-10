@@ -178,7 +178,7 @@ def estimate_vo2_max(days: list[Day], profile: UserProfile, today: dt.date | Non
         win = [r for _, r in rhr_series[max(0, idx - 13):idx + 1]]
         rhr_med = statistics.median(win)
         uth = round(_uth_vo2(hr_max, rhr_med), 1) if hr_max is not None else None
-        pa = _activity_index_nes(days[:idx + 1])
+        pa = _activity_index_nes([d for d in days if d.date <= date])
         nes = round(_nes_vo2(age, profile.sex, bmi, rhr_med, pa), 1) if has_nes else None
         primary = nes if nes is not None else uth
         series.append({
@@ -383,13 +383,15 @@ def daily_calories(
     neat_kcal = non_exertion_steps * 0.04 * (profile.weight_kg / 70.0)
     active_total = round(active_kcal + neat_kcal)
     coverage_frac = min(1.0, len(buckets) / 1440.0)
-    total_kcal = round(bmr + active_total) if coverage_frac >= 0.75 else round(bmr * coverage_frac + active_total)
+    partial = coverage_frac < 0.75
+    effective_bmr = round(bmr * coverage_frac) if partial else round(bmr)
+    total_kcal = effective_bmr + active_total
     return {
         "available": True,
         "total_kcal": total_kcal,
-        "bmr_kcal": round(bmr),
+        "bmr_kcal": effective_bmr,
         "active_kcal": active_total,
-        "partial": coverage_frac < 0.75,
+        "partial": partial,
         "source": "strap",
         "method": "BMR via Mifflin-St Jeor (1990) + active HR minutes via Keytel et al. (2005) + light-step NEAT.",
         "disclaimer": DISCLAIMER,
@@ -415,7 +417,7 @@ def strain_target(recovery: float | None, current_strain: float | None = None) -
         zone, label = "red", "Restorative"
         guidance = "Low recovery: prioritize rest, mobility, or light Zone 1 movement."
     elif rec < 67:
-        lo = round(8.0 + (rec - 34.0) / 32.0 * 4.0, 1)
+        lo = round(8.0 + (rec - 34.0) / 33.0 * 4.0, 1)
         hi = round(lo + 2.5, 1)
         zone, label = "yellow", "Maintaining"
         guidance = "Moderate recovery: steady aerobic work maintains fitness without digging a deeper hole."

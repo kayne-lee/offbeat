@@ -41,6 +41,7 @@ def recovery_estimate(history: list[tuple[float, float]], hrv: float, sleep_perf
     base = math.exp((5.0265 * math.log(103.2555) + sum(math.log(h) for h, _ in history)) / (5.0265 + n))
     s_ref = sum(s for _, s in history) / n if n else sleep_perf
     z = 1.57883 + 2.45494 * math.log(hrv / base) + 0.20044 * (sleep_perf - s_ref) / 10 - 0.11481 * (rhr_whoop_scale - 60)
+    z = max(-50.0, min(50.0, z))
     return 100 / (1 + math.exp(-z))
 
 
@@ -56,7 +57,7 @@ def sleep_periods(samples: list[Sample], max_gap_s: int = 3600, min_len_s: int =
             periods[-1][1] = s.t
         else:
             periods.append([s.t, s.t])
-    return [(a, b) for a, b in periods if b - a >= min_len_s]
+    return [(a, b) for a, b in periods if b - a + 1 >= min_len_s]
 
 
 def rmssd(rr_ms: list[int]) -> float | None:
@@ -79,10 +80,12 @@ def windowed(samples: list[Sample], seconds: int) -> list[list[Sample]]:
 
 
 def rr_beats(window: list[Sample]) -> list[int]:
-    """R-R intervals in time order, with a break (0) wherever records are more than 3 s apart."""
+    """R-R intervals in time order, with a break (0) wherever non-empty records are more than 3 s apart."""
     beats: list[int] = []
     prev = None
     for s in window:
+        if not s.rr:
+            continue
         if prev is not None and s.t - prev > 3:
             beats.append(0)
         beats.extend(s.rr)
@@ -224,21 +227,22 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
         found = main_sleep_samples(window, d, tz)
         if found is not None:
             a, b, sleep = found
-            asleep_ms = sum(1 for s in sleep if s.state == "SLEEP") * 1000
+            sleep_only = [s for s in sleep if s.state == "SLEEP"]
+            asleep_ms = len(sleep_only) * 1000
             day.sleep_start = dt.datetime.fromtimestamp(a, tz).strftime("%H:%M")
             day.sleep_end = dt.datetime.fromtimestamp(b, tz).strftime("%H:%M")
             day.asleep_h = round(asleep_ms / 3.6e6, 2)
-            day.hrv_ms = nightly_hrv(sleep)
-            day.resting_hr = resting_hr(sleep)
-            temps = [s.skin_c for s in sleep if s.skin_c]
+            day.hrv_ms = nightly_hrv(sleep_only)
+            day.resting_hr = resting_hr(sleep_only)
+            temps = [s.skin_c for s in sleep_only if s.skin_c]
             day.skin_temp_c = round(statistics.median(temps), 2) if temps else None
-            spo2 = [s.spo2 for s in sleep if s.spo2]
+            spo2 = [s.spo2 for s in sleep_only if s.spo2]
             day.spo2_pct = round(statistics.median(spo2), 1) if spo2 else None
             need = BASE_SLEEP_NEED_MS + (strain_need_ms(prev_strain) if prev_strain else 0)
             day.sleep_need_h = round(need / 3.6e6, 2)
             if asleep_ms:
                 day.sleep_perf = round(sleep_performance(asleep_ms, need), 0)
-            if day.hrv_ms and day.resting_hr and day.sleep_perf is not None:
+            if day.hrv_ms and day.hrv_ms > 0 and day.resting_hr and day.sleep_perf is not None:
                 if use_personal and model is not None:
                     hrv_w = day.hrv_ms * model.hrv_scale
                     rhr_w = day.resting_hr + model.rhr_offset
@@ -246,7 +250,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                     day.recovery_model = "personal"
                     personal_history.append((hrv_w, day.sleep_perf, rhr_w))
                 else:
-                    day.recovery = round(recovery_estimate(history, day.hrv_ms, day.sleep_perf,
+                    day.recovery = round(recovery_estimate(history[-30:], day.hrv_ms, day.sleep_perf,
                                                            day.resting_hr + STRAP_RHR_OFFSET), 0)
                     day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
@@ -264,7 +268,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             day = replace(imported[d.isoformat()])
             if day.recovery is not None and day.recovery_model is None:
                 day.recovery_model = "whoop"
-            if day.hrv_ms and day.sleep_perf is not None:
+            if day.hrv_ms and day.hrv_ms > 0 and day.sleep_perf is not None:
                 history.append((day.hrv_ms, day.sleep_perf))
                 if day.resting_hr and day.hrv_ms > 0 and day.resting_hr > 0:
                     personal_history.append((day.hrv_ms, day.sleep_perf, day.resting_hr))

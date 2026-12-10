@@ -84,3 +84,60 @@ def test_daily_rollup_merges_mid_night_up_gap_but_not_nap(tmp_path):
     assert (d.sleep_start, d.sleep_end) == ("23:00", "06:24")
     assert d.asleep_h == 7.0  # 4h + 3h SLEEP; 25m UP excluded from asleep_h
     assert d.resting_hr == 51
+
+
+def test_rr_beats_inserts_break_across_empty_rr_dropouts():
+    S = metrics.Sample
+    samples = [
+        S(0, 60, (1000,), None, None, "SLEEP", None),
+        *[S(t, 60, (), None, None, "SLEEP", None) for t in range(1, 10)],
+        S(10, 60, (1020,), None, None, "SLEEP", None),
+    ]
+    assert metrics.rr_beats(samples) == [1000, 0, 1020]
+
+
+def test_sleep_periods_exact_min_len():
+    S = metrics.Sample
+    samples = [S(t, 52, (1000,), 34.0, 97, "SLEEP", None) for t in range(1800)]
+    assert metrics.sleep_periods(samples, min_len_s=1800) == [(0, 1799)]
+
+
+def test_merged_sleep_excludes_awake_gap_from_nocturnal_vitals(tmp_path):
+    store = Store(tmp_path / "t.db")
+    night = dt.datetime(2026, 12, 1, 23, 0, tzinfo=UTC)
+    fill(store, night, 3 * 3600, "SLEEP", 52, rr=(1000, 1040))
+    # 30-min UP gap with much lower HR/different RR that should NOT contaminate nocturnal vitals
+    fill(store, night + dt.timedelta(hours=3), 30 * 60, "UP", 40, rr=(1000, 1180))
+    fill(store, night + dt.timedelta(hours=3, minutes=30), 3 * 3600, "SLEEP", 52, rr=(1000, 1040))
+
+    d = metrics.compute_days(store, days=1, tz=UTC, today=dt.date(2026, 12, 2))[0]
+    assert d.asleep_h == 6.0
+    assert d.resting_hr == 52.0
+    assert d.hrv_ms == 40.0
+
+
+def test_default_recovery_history_bounded_to_30_days(tmp_path):
+    store = Store(tmp_path / "t.db")
+    today = dt.date(2026, 12, 10)
+    imported = {}
+    for i in range(60):
+        d = (today - dt.timedelta(days=60 - i)).isoformat()
+        # Early 30 days have very low HRV; recent 30 days have higher HRV
+        hrv = 30.0 if i < 30 else 80.0
+        imported[d] = metrics.Day(date=d, asleep_h=7.5, sleep_perf=85.0, hrv_ms=hrv, resting_hr=55.0, recovery=60.0, source="whoop")
+    # Today is a strap night
+    night = dt.datetime(2026, 12, 9, 23, 0, tzinfo=UTC)
+    fill(store, night, 8 * 3600, "SLEEP", 50, rr=(1000, 1080))
+
+    d_short = metrics.compute_days(store, days=7, tz=UTC, today=today, imported=imported)[-1]
+    d_long = metrics.compute_days(store, days=55, tz=UTC, today=today, imported=imported)[-1]
+    assert d_short.recovery == d_long.recovery
+
+
+def test_whoop_export_num_rejects_non_finite():
+    from offbeat.whoop_export import _int, _num
+    assert _num("NaN") is None
+    assert _num("inf") is None
+    assert _num("-Infinity") is None
+    assert _int("NaN") is None
+    assert _int("42.6") == 43

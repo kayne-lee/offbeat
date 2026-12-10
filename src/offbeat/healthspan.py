@@ -257,27 +257,38 @@ def compute_healthspan(
         split = min(30, len(days) // 2)
         prior_win = days[-(2 * split):-split]
         curr_win = days[-split:]
-        d_prev, _ = _evaluate_window(
+        _, prev_factors = _evaluate_window(
             prior_win, profile,
             weekly_z13_min=prior_z13_min,
             weekly_z45_min=prior_z45_min,
             weekly_strength_min=prior_strength_min,
             today=today,
         )
-        d_curr, _ = _evaluate_window(
+        _, curr_factors = _evaluate_window(
             curr_win, profile,
             weekly_z13_min=weekly_z13_min,
             weekly_z45_min=weekly_z45_min,
             weekly_strength_min=weekly_strength_min,
             today=today,
         )
-        if d_prev is not None and d_curr is not None:
+        common_keys = {f["key"] for f in prev_factors} & {f["key"] for f in curr_factors}
+        if len(common_keys) >= 2:
+            d_prev = round(
+                _clamp(_log_hr_to_years(sum(f["log_hr"] for f in prev_factors if f["key"] in common_keys)),
+                       -MAX_OFFSET_YEARS, MAX_OFFSET_YEARS),
+                1,
+            )
+            d_curr = round(
+                _clamp(_log_hr_to_years(sum(f["log_hr"] for f in curr_factors if f["key"] in common_keys)),
+                       -MAX_OFFSET_YEARS, MAX_OFFSET_YEARS),
+                1,
+            )
             # Annualize the shift gently (dampened so short-term noise doesn't swing wildly).
             shift_yr = d_curr - d_prev
             pace_of_aging = round(_clamp(1.0 + 0.35 * shift_yr, 0.5, 2.0), 2)
             pace_note = (
                 f"Comparing the last {split} days against the preceding {split} days "
-                f"(offset {d_prev:+.1f} yr -> {d_curr:+.1f} yr)."
+                f"across {len(common_keys)} shared factors (offset {d_prev:+.1f} yr -> {d_curr:+.1f} yr)."
             )
 
     return {

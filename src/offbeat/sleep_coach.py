@@ -293,7 +293,8 @@ def strap_respiratory_rates(store: Store, dates: list[str], tz=None) -> dict[str
         if found is None:
             continue
         _, _, sleep = found
-        rpm = nightly_respiratory_rate(sleep)
+        sleep_only = [s for s in sleep if s.state == "SLEEP"]
+        rpm = nightly_respiratory_rate(sleep_only)
         if rpm is not None:
             out[d.isoformat()] = rpm
     return out
