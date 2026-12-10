@@ -598,6 +598,7 @@ def detect_workouts(
         hr_thresh = 110.0
 
     low_hr_thresh = max(84.0, (rhr + 26.0) if rhr else 86.0)
+    skill_hr_thresh = max(80.0, (rhr + 25.0) if rhr else 82.0)
     # Estimate quiet waking skin temp baseline for thermal/sauna detection
     awake_temps = [b.skin_temp for b in bins if not b.asleep and b.skin_temp is not None]
     base_temp = statistics.median(awake_temps) if len(awake_temps) >= 30 else None
@@ -613,6 +614,9 @@ def detect_workouts(
             return True
         # Intermittent strength / court-sport bursts (high peak-g or wrist orientation rotation at moderate HR).
         if b.hr_mean >= hr_thresh - 10.0 and (b.accel_p95 >= 0.35 or b.grav_delta >= 0.18):
+            return True
+        # High-wrist-motion skill / racquet sports (e.g., Table Tennis) where HR stays moderate.
+        if b.hr_mean >= skill_hr_thresh and b.accel_mean >= 0.28 and b.accel_p95 >= 0.95:
             return True
         # Brisk walking below cardio HR threshold.
         if b.walk_frac >= 0.60 and b.steps >= 70 and b.hr_mean >= low_hr_thresh:
@@ -664,7 +668,7 @@ def detect_workouts(
             continue
         hrs = [b.hr_mean for b in span_bins]
         mean_hr = statistics.fmean(hrs)
-        if mean_hr < low_hr_thresh - 4.0:
+        if mean_hr < skill_hr_thresh - 2.0:
             continue
         span_samples = [s for s in samples if start_ts <= s.t < end_ts]
         feat = extract_activity_features(span_samples, hr_max, rhr, tz=tz)

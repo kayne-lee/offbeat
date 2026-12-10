@@ -136,6 +136,11 @@ SPORT_SPECS: tuple[SportSpec, ...] = (
         "walk_frac": (0.35, 0.22), "accel": (0.28, 0.13), "peak_ratio": (3.5, 1.1),
         "hr_osc": (5.0, 2.4), "grav_delta": (0.24, 0.10),
     }, base_prior=1.00),
+    SportSpec("Table Tennis", "court_burst", {
+        "hrr": (0.26, 0.14), "spm": (36.0, 22.0), "spm_cv": (0.52, 0.22),
+        "run_frac": (0.0, 0.08), "accel": (0.32, 0.14), "peak_ratio": (3.8, 1.2),
+        "hr_osc": (4.5, 2.2), "grav_delta": (0.34, 0.12),
+    }, base_prior=1.00),
     SportSpec("Soccer", "court_burst", {
         "hrr": (0.72, 0.15), "spm": (105.0, 25.0), "spm_cv": (0.44, 0.20),
         "run_frac": (0.35, 0.22), "accel": (0.45, 0.18), "peak_ratio": (3.2, 1.0),
