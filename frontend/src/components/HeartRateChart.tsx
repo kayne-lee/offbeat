@@ -2,6 +2,7 @@ import { useMemo, useState, type PointerEvent } from "react";
 import type { DetectedActivity } from "../api";
 import { fmtClock, fmtLong, isNum, niceTicks, parseDate } from "../format";
 import { useDayMinutes, useWidth } from "../hooks";
+import { PulseLoader } from "./PulseLoader";
 import { Tip } from "./Tip";
 
 const L = 30, R = 4, T = 10, B = 26;
@@ -22,7 +23,7 @@ export function HeartRateChart({ date, reloadKey, imported, activities: activiti
   let body;
   if (!date) body = <div className="empty">Nothing synced yet.</div>;
   else if (error) body = <div className="empty">{error}</div>;
-  else if (!minutes) body = <div className="empty" />;
+  else if (!minutes) body = <PulseLoader label="Loading heart rate..." compact />;
   else if (!mins.length) {
     body = <div className="empty">{imported
       ? "WHOOP's export has no minute-by-minute heart rate, so this day has none."
