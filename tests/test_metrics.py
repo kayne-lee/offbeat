@@ -50,3 +50,37 @@ def test_daily_rollup(tmp_path):
     assert d.sleep_need_h == 8.0 and d.sleep_perf is not None
     assert d.recovery is not None and 0 <= d.recovery <= 100
     assert d.strain > 0 and d.steps == 1799 and d.max_hr == 140
+
+
+def test_sleep_periods_exact_gap_boundary():
+    """A non-SLEEP gap of exactly max_gap_s seconds merges; max_gap_s + 1 splits."""
+    S = metrics.Sample
+    first = [S(t, 52, (1000,), 34.0, 97, "SLEEP", None) for t in range(0, 3600)]
+    # 900 non-SLEEP seconds (3600..4499) followed by SLEEP at 4500
+    gap_900 = [S(t, 58, (1000,), 34.0, None, "UP", None) for t in range(3600, 4500)]
+    second_exact = [S(t, 52, (1000,), 34.0, 97, "SLEEP", None) for t in range(4500, 8100)]
+    assert metrics.sleep_periods(first + gap_900 + second_exact, max_gap_s=900) == [(0, 8099)]
+
+    # 901 non-SLEEP seconds (3600..4500) followed by SLEEP at 4501
+    gap_901 = [S(t, 58, (1000,), 34.0, None, "UP", None) for t in range(3600, 4501)]
+    second_over = [S(t, 52, (1000,), 34.0, 97, "SLEEP", None) for t in range(4501, 8101)]
+    assert metrics.sleep_periods(first + gap_901 + second_over, max_gap_s=900) == [(0, 3599), (4501, 8100)]
+
+
+def test_daily_rollup_merges_mid_night_up_gap_but_not_nap(tmp_path):
+    """A mid-night UP awakening merges into one sleep (without counting UP as asleep),
+    while a separate afternoon nap hours later stays distinct."""
+    store = Store(tmp_path / "t.db")
+    night = dt.datetime(2026, 12, 1, 23, 0, tzinfo=UTC)
+    fill(store, night, 4 * 3600, "SLEEP", 52)
+    fill(store, night + dt.timedelta(hours=4), 25 * 60, "UP", 58)
+    fill(store, night + dt.timedelta(hours=4, minutes=25), 3 * 3600, "SLEEP", 51)
+    fill(store, night + dt.timedelta(hours=7, minutes=25), 5 * 3600, "WAKE", 72)
+    # Afternoon nap separated by 5 hours should not merge into main sleep
+    fill(store, night + dt.timedelta(hours=12, minutes=25), 45 * 60, "SLEEP", 55)
+
+    days = metrics.compute_days(store, days=1, tz=UTC, today=dt.date(2026, 12, 2))
+    d = days[0]
+    assert (d.sleep_start, d.sleep_end) == ("23:00", "06:24")
+    assert d.asleep_h == 7.0  # 4h + 3h SLEEP; 25m UP excluded from asleep_h
+    assert d.resting_hr == 51
