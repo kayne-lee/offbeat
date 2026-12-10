@@ -112,6 +112,15 @@ def test_zero_shot_classifier_separates_core_archetypes():
     sauna_clf = classify_activity(extract_activity_features(sauna_s, 195, 52, tz=UTC))
     assert sauna_clf["sport"] == "Sauna"
 
+    # Table Tennis: moderate-low HR (~85 bpm) with high wrist acceleration & rotation
+    tt_s = _synth_session(
+        t0, 35, hr_base=85, hr_amp=4, spm=35, spm_bursty=True, activity="still",
+        accel_base=0.30, accel_spike=1.20, grav_omega=0.36,
+    )
+    tt_ws = detect_workouts(tt_s, UserProfile(birth_year=1996, sex="male"), 195, 52, tz=UTC)
+    assert len(tt_ws) == 1
+    assert tt_ws[0]["label"] == "Table Tennis"
+
 
 def test_few_shot_personal_volleyball_adaptation(tmp_path):
     """After confirming 3 Volleyball sessions on Tuesday evenings, a similar court session ranks Volleyball #1."""
