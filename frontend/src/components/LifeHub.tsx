@@ -645,7 +645,7 @@ export function LifeHub({
                               <td className="num">{w.avg_hr ?? "-"} / {w.max_hr ?? "-"}</td>
                               <td className="num">{w.strain ?? "-"}</td>
                               <td className="num">{w.calories_kcal ?? "-"}</td>
-                              <td>
+                              <td style={{ display: "flex", gap: 6 }}>
                                 <button
                                   type="button"
                                   className="life-btn-sm"
@@ -654,6 +654,19 @@ export function LifeHub({
                                 >
                                   Rename
                                 </button>
+                                {w.source === "strap" && (
+                                  <button
+                                    type="button"
+                                    className="life-btn-sm"
+                                    disabled={demo && !IS_STATIC_DEMO}
+                                    onClick={async () => {
+                                      await api.workoutFeedback({ action: "dismiss", workout_id: w.id });
+                                      onChanged();
+                                    }}
+                                  >
+                                    Dismiss
+                                  </button>
+                                )}
                               </td>
                             </tr>
                           ))}

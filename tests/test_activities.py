@@ -117,9 +117,12 @@ def test_zero_shot_classifier_separates_core_archetypes():
         t0, 35, hr_base=85, hr_amp=4, spm=35, spm_bursty=True, activity="still",
         accel_base=0.30, accel_spike=1.20, grav_omega=0.36,
     )
-    tt_ws = detect_workouts(tt_s, UserProfile(birth_year=1996, sex="male"), 195, 52, tz=UTC)
-    assert len(tt_ws) == 1
-    assert tt_ws[0]["label"] == "Table Tennis"
+    tt_clf = classify_activity(extract_activity_features(tt_s, 195, 52, tz=UTC))
+    assert tt_clf["sport"] == "Table Tennis"
+
+    # Low-strain daily movement (~88 bpm, 15 min) must NOT trigger false-positive auto-detection
+    chore_s = _synth_session(t0, 15, hr_base=88, hr_amp=2, spm=45, activity="walk", accel_base=0.22)
+    assert detect_workouts(chore_s, UserProfile(birth_year=1996, sex="male"), 195, 52, tz=UTC) == []
 
 
 def test_few_shot_personal_volleyball_adaptation(tmp_path):
