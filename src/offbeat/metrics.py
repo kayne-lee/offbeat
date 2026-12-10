@@ -46,13 +46,13 @@ def recovery_estimate(history: list[tuple[float, float]], hrv: float, sleep_perf
 
 # --- signal processing ------------------------------------------------------------------------------------------
 
-def sleep_periods(samples: list[Sample], max_gap_s: int = 900, min_len_s: int = 1800) -> list[tuple[int, int]]:
-    """(start, end) runs of the strap's SLEEP band state, merging gaps up to max_gap_s."""
+def sleep_periods(samples: list[Sample], max_gap_s: int = 3600, min_len_s: int = 1800) -> list[tuple[int, int]]:
+    """(start, end) runs of the strap's SLEEP band state, merging gaps up to max_gap_s seconds."""
     periods: list[list[int]] = []
     for s in samples:
         if s.state != "SLEEP":
             continue
-        if periods and s.t - periods[-1][1] <= max_gap_s:
+        if periods and s.t - periods[-1][1] - 1 <= max_gap_s:
             periods[-1][1] = s.t
         else:
             periods.append([s.t, s.t])
