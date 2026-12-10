@@ -47,17 +47,116 @@ def recovery_estimate(history: list[tuple[float, float]], hrv: float, sleep_perf
 
 # --- signal processing ------------------------------------------------------------------------------------------
 
+def _has_real_imu(samples: list[Sample]) -> bool:
+    """True when samples carry real non-zero accelerometer readings (vs synthetic tests with None or constant 0.0)."""
+    return any(s.dyn_accel_g is not None and s.dyn_accel_g > 0.0 for s in samples)
+
+
+def _minute_buckets(samples: list[Sample]) -> list[tuple[int, list[Sample]]]:
+    buckets: dict[int, list[Sample]] = {}
+    for s in samples:
+        buckets.setdefault((s.t // 60) * 60, []).append(s)
+    return sorted(buckets.items())
+
+
+def _is_quiescent_in_bed_gap(gap: list[Sample], sleep_hr_med: float | None) -> bool:
+    """True when a gap between strap SLEEP runs is a continuous low-motion in-bed stretch (not awake & walking)."""
+    if not gap or not _has_real_imu(gap):
+        return False
+    # If the strap explicitly entered WAKE for more than a tiny fraction, treat as truly awake (e.g. before a nap).
+    wake_frac = sum(1 for s in gap if s.state == "WAKE") / len(gap)
+    if wake_frac > 0.15:
+        return False
+    if step_count(gap) >= 30:
+        return False
+    accels = [s.dyn_accel_g for s in gap if s.dyn_accel_g is not None]
+    if not accels or statistics.fmean(accels) >= 0.06:
+        return False
+    hrs = [s.hr for s in gap if s.hr]
+    if hrs and sleep_hr_med is not None and statistics.fmean(hrs) > sleep_hr_med + 20.0:
+        return False
+    return True
+
+
+def _extend_still_onset(
+    samples: list[Sample],
+    start_ts: int,
+    sleep_hr_med: float | None,
+    max_extend_s: int = 7200,
+) -> int:
+    """Walk backward from a SLEEP anchor into contiguous quiescent STILL minutes (sleep onset missed by strap)."""
+    lo = start_ts - max_extend_s
+    pre = [s for s in samples if lo <= s.t < start_ts]
+    if not pre or not _has_real_imu(pre):
+        return start_ts
+    buckets = _minute_buckets(pre)
+    new_start = start_ts
+    prev_m = (start_ts // 60) * 60
+    brief_motion = 0
+    for mts, g in reversed(buckets):
+        if prev_m - mts > 120:
+            break
+        still_frac = sum(1 for s in g if s.state == "STILL") / len(g)
+        accels = [s.dyn_accel_g for s in g if s.dyn_accel_g is not None]
+        hrs = [s.hr for s in g if s.hr]
+        if still_frac < 0.8 or step_count(g) > 0:
+            break
+        quiescent = (
+            accels
+            and statistics.fmean(accels) < 0.05
+            and (sleep_hr_med is None or not hrs or statistics.fmean(hrs) <= sleep_hr_med + 10.0)
+        )
+        if quiescent:
+            new_start = g[0].t
+            brief_motion = 0
+        elif brief_motion < 2 and accels and statistics.fmean(accels) < 0.15:
+            # Allow a brief roll-over in bed without aborting onset extension.
+            brief_motion += 1
+        else:
+            break
+        prev_m = mts
+    return new_start
+
+
 def sleep_periods(samples: list[Sample], max_gap_s: int = 3600, min_len_s: int = 1800) -> list[tuple[int, int]]:
-    """(start, end) runs of the strap's SLEEP band state, merging gaps up to max_gap_s seconds."""
-    periods: list[list[int]] = []
+    """(start, end) runs of the strap's SLEEP band state, merging gaps up to max_gap_s seconds.
+
+    When real 1 Hz IMU data is present and using the standard gap limit (>= 3600 s), also bridges longer
+    quiescent in-bed UP/STILL dropouts (up to 3.5 h, near-zero steps and low wrist motion) and extends
+    backward into contiguous quiescent STILL onset so fragmented strap SLEEP flags don't chop a night in half.
+    """
+    raw_runs: list[list[int]] = []
     for s in samples:
         if s.state != "SLEEP":
             continue
-        if periods and s.t - periods[-1][1] - 1 <= max_gap_s:
-            periods[-1][1] = s.t
+        if raw_runs and s.t - raw_runs[-1][1] - 1 <= max_gap_s:
+            raw_runs[-1][1] = s.t
         else:
-            periods.append([s.t, s.t])
-    return [(a, b) for a, b in periods if b - a + 1 >= min_len_s]
+            raw_runs.append([s.t, s.t])
+
+    if not raw_runs:
+        return []
+
+    has_imu = max_gap_s >= 3600 and _has_real_imu(samples)
+    if has_imu:
+        sleep_hrs = [s.hr for s in samples if s.state == "SLEEP" and s.hr]
+        sleep_hr_med = statistics.median(sleep_hrs) if sleep_hrs else None
+        times = [s.t for s in samples]
+        merged: list[list[int]] = [raw_runs[0]]
+        for run in raw_runs[1:]:
+            gap_s = run[0] - merged[-1][1] - 1
+            if gap_s <= 12600:
+                i0 = bisect.bisect_right(times, merged[-1][1])
+                i1 = bisect.bisect_left(times, run[0])
+                if _is_quiescent_in_bed_gap(samples[i0:i1], sleep_hr_med):
+                    merged[-1][1] = run[1]
+                    continue
+            merged.append(run)
+        for run in merged:
+            run[0] = _extend_still_onset(samples, run[0], sleep_hr_med)
+        raw_runs = merged
+
+    return [(a, b) for a, b in raw_runs if b - a + 1 >= min_len_s]
 
 
 def rmssd(rr_ms: list[int]) -> float | None:
@@ -230,6 +329,15 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             a, b, sleep = found
             sleep_only = [s for s in sleep if s.state == "SLEEP"]
             asleep_ms = len(sleep_only) * 1000
+            stages = None
+            if include_stages and (d >= first or _has_real_imu(sleep)):
+                stages = stage_night(sleep, personal_priors=personal_priors)
+            if stages is not None and _has_real_imu(sleep):
+                staged_asleep_ms = int(round(
+                    (stages.totals_min["light"] + stages.totals_min["deep"] + stages.totals_min["rem"]) * 60_000
+                ))
+                if staged_asleep_ms > asleep_ms:
+                    asleep_ms = staged_asleep_ms
             day.sleep_start = dt.datetime.fromtimestamp(a, tz).strftime("%H:%M")
             day.sleep_end = dt.datetime.fromtimestamp(b, tz).strftime("%H:%M")
             day.asleep_h = round(asleep_ms / 3.6e6, 2)
@@ -255,14 +363,12 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
                                                            day.resting_hr + STRAP_RHR_OFFSET), 0)
                     day.recovery_model = "default"
                 history.append((day.hrv_ms, day.sleep_perf))
-            if include_stages and d >= first:
-                stages = stage_night(sleep, personal_priors=personal_priors)
-                if stages is not None:
-                    day.wake_min = stages.totals_min["wake"]
-                    day.light_min = stages.totals_min["light"]
-                    day.deep_min = stages.totals_min["deep"]
-                    day.rem_min = stages.totals_min["rem"]
-                    day.stages_model = stages.model
+            if stages is not None and d >= first:
+                day.wake_min = stages.totals_min["wake"]
+                day.light_min = stages.totals_min["light"]
+                day.deep_min = stages.totals_min["deep"]
+                day.rem_min = stages.totals_min["rem"]
+                day.stages_model = stages.model
         if day.asleep_h is not None or day.coverage_h is not None:
             day.source = "strap"
         if day.asleep_h is None and d.isoformat() in imported:

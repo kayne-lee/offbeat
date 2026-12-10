@@ -152,6 +152,7 @@ class App:
         try:
             store.backfill_imu(day_start, end)
             samples = store.samples(start, end)
+            priors = personal_priors_from_store(store)
             day_samples = [s for s in samples if s.t >= day_start]
             activities: list[dict] = []
             if day_samples:
@@ -169,6 +170,15 @@ class App:
                 )
         finally:
             store.close()
+        asleep_minutes: set[int] = set()
+        found = main_sleep_samples(samples, d, tz)
+        if found is not None:
+            _, _, sleep_win = found
+            st = stage_night(sleep_win, personal_priors=priors)
+            if st is not None:
+                for ep in st.epochs:
+                    if ep.stage != "wake":
+                        asleep_minutes.add((ep.t // 60) * 60)
         buckets: dict[int, list] = {}
         for s in samples:
             buckets.setdefault(s.t // 60 * 60, []).append(s)
@@ -176,7 +186,7 @@ class App:
         for t in sorted(buckets):
             group = buckets[t]
             hrs = [s.hr for s in group if s.hr]
-            sleep = sum(1 for s in group if s.state == "SLEEP") > len(group) / 2
+            sleep = (t in asleep_minutes) or (sum(1 for s in group if s.state == "SLEEP") > len(group) / 2)
             minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
                             "state": "SLEEP" if sleep else "WAKE"})
         return {"date": date, "minutes": minutes, "activities": activities, "sport_catalog": list(SPORT_CATALOG)}

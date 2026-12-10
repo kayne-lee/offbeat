@@ -141,3 +141,27 @@ def test_whoop_export_num_rejects_non_finite():
     assert _num("-Infinity") is None
     assert _int("NaN") is None
     assert _int("42.6") == 43
+
+
+def test_sleep_periods_bridges_quiescent_in_bed_up_gap_and_still_onset():
+    """Real IMU data: a >1h quiescent UP dropout in bed bridges into one sleep, and contiguous STILL onset extends."""
+    S = metrics.Sample
+    # 45m STILL onset (t=0..2699), 2h SLEEP (2700..9899), 2h quiescent UP in bed (9900..17099), 1h SLEEP (17100..20699)
+    still = [S(t, 52, (1150,), 33.5, None, "STILL", 0, "still", 0.012) for t in range(0, 2700)]
+    sleep1 = [S(t, 52, (1150,), 33.5, 97, "SLEEP", 0, "still", 0.010) for t in range(2700, 9900)]
+    up_bed = [S(t, 58, (1030,), 33.5, None, "UP", 0, "still", 0.025) for t in range(9900, 17100)]
+    sleep2 = [S(t, 51, (1170,), 33.5, 97, "SLEEP", 0, "still", 0.010) for t in range(17100, 20700)]
+
+    periods = metrics.sleep_periods(still + sleep1 + up_bed + sleep2)
+    assert periods == [(0, 20699)]
+
+
+def test_sleep_periods_does_not_bridge_active_wake_gap_before_nap():
+    """Real IMU data: a 2h active WAKE gap with movement and steps must NOT merge a nap into main sleep."""
+    S = metrics.Sample
+    sleep1 = [S(t, 52, (1150,), 33.5, 97, "SLEEP", 0, "still", 0.010) for t in range(0, 7200)]
+    awake = [S(t, 82, (730,), 33.0, None, "WAKE", (t - 7200) // 10, "walk", 0.18) for t in range(7200, 14400)]
+    nap = [S(t, 55, (1090,), 33.5, 97, "SLEEP", 720, "still", 0.012) for t in range(14400, 18000)]
+
+    periods = metrics.sleep_periods(sleep1 + awake + nap)
+    assert periods == [(0, 7199), (14400, 17999)]
