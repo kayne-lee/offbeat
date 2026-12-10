@@ -507,7 +507,15 @@ details[open] .pm::after { transform: rotate(0deg); }
 }
 
 /* ---------- Offbeat Life hub ---------- */
-.life-tabs { flex-wrap: wrap; max-width: 100%; }
+.life-tabs {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.life-tabs::-webkit-scrollbar { display: none; }
+.life-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 8px 14px; font-size: 14px; }
 .life-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding-top: 12px; }
 @media (min-width: 900px) { .life-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .life-card {

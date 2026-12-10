@@ -87,3 +87,61 @@ def test_standard_hr_parser():
     # flags: RR present, 8-bit HR 72, RR 1024/1024 s = 1000 ms
     assert parse_standard_hr(bytes([0x10, 72]) + struct.pack("<H", 1024)) == (72, [1000])
     assert parse_standard_hr(bytes([0x01]) + struct.pack("<H", 300)) == (300, [])
+
+
+def test_non_history_frames_do_not_reset_idle_timeout(tmp_path):
+    """Periodic non-history frames (e.g. console/event/invalid) must not keep HistorySync.run() alive forever."""
+    store = Store(tmp_path / "t.db")
+    sent = []
+
+    async def send(cmd, args):
+        sent.append(cmd)
+
+    async def scenario():
+        sync = HistorySync(store, send)
+
+        async def spam_non_history():
+            # Feed non-history frames every 50 ms (faster than idle_seconds=0.25)
+            for _ in range(12):
+                sync.feed(b"\x00\x01\x02")
+                await asyncio.sleep(0.05)
+
+        spammer = asyncio.create_task(spam_non_history())
+        try:
+            return await sync.run(idle_seconds=0.25, max_seconds=5.0)
+        finally:
+            spammer.cancel()
+
+    result = asyncio.run(scenario())
+    assert not result.complete
+    assert result.seconds < 1.0
+    assert sent == [22, 20]
+    store.close()
+
+
+def test_wal_mode_allows_concurrent_reads_during_commit_chunk(tmp_path):
+    import threading
+
+    db = tmp_path / "wal.db"
+    writer = Store(db)
+    assert writer.db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+
+    errors: list[Exception] = []
+
+    def reader_loop():
+        try:
+            for _ in range(30):
+                with Store(db) as r:
+                    r.time_range()
+                    r.samples(1_790_000_000, 1_790_000_100)
+        except Exception as e:
+            errors.append(e)
+
+    t = threading.Thread(target=reader_loop)
+    t.start()
+    for i in range(30):
+        frame = r18_at(1_790_000_000 + i, i + 1)
+        writer.commit_chunk([(frame, decode_frame(frame))])
+    t.join()
+    writer.close()
+    assert errors == []
