@@ -201,16 +201,63 @@ def cmd_period_report(args) -> int:
 
 
 def cmd_workouts(args) -> int:
+    from .activities import merge_activities, save_activity_feedback
+
     store = Store(args.db)
     try:
-        if args.set_label:
-            wid, new_label = args.set_label
-            saved = save_workout_label(store, wid, new_label)
+        if getattr(args, "dismiss", None):
+            saved = save_activity_feedback(store, args.dismiss, "dismissed")
             if args.json:
                 print(json.dumps(saved, indent=2))
             else:
-                print(f"Updated {saved['workout_id']} -> {saved['label']}")
+                print(f"Dismissed {saved['workout_id']}")
             return 0
+        if getattr(args, "confirm", None) or args.set_label or getattr(args, "merge", None):
+            ov = build_life_overview(store, days_count=max(args.days, 30))
+            by_id = {w["id"]: w for w in ov["workouts"]}
+            if getattr(args, "merge", None):
+                id1, id2 = args.merge
+                w1, w2 = by_id.get(id1), by_id.get(id2)
+                if not w1 or not w2 or w1.get("start_ts") is None or w2.get("start_ts") is None:
+                    raise ValueError("both IDs must be detected strap workouts in range")
+                lo = min(int(w1["start_ts"]), int(w2["start_ts"]))
+                hi = max(int(w1["end_ts"]), int(w2["end_ts"]))
+                saved = merge_activities(store, [id1, id2], start_ts=lo, end_ts=hi, label=w1["label"], features=w1.get("features"))
+                if args.json:
+                    print(json.dumps(saved, indent=2))
+                else:
+                    print(f"Merged {id1} + {id2} -> {saved['workout_id']} ({saved['label']})")
+                return 0
+            if getattr(args, "confirm", None):
+                wid = args.confirm
+                w = by_id.get(wid)
+                label = w["label"] if w else None
+                saved = save_activity_feedback(
+                    store, wid, "confirmed", label=label,
+                    start_ts=w.get("start_ts") if w else None,
+                    end_ts=w.get("end_ts") if w else None,
+                    features=w.get("features") if w else None,
+                )
+                if args.json:
+                    print(json.dumps(saved, indent=2))
+                else:
+                    print(f"Confirmed {saved['workout_id']} as {saved['label']}")
+                return 0
+            if args.set_label:
+                wid, new_label = args.set_label
+                w = by_id.get(wid)
+                saved = save_workout_label(store, wid, new_label)
+                save_activity_feedback(
+                    store, wid, "confirmed", label=saved["label"],
+                    start_ts=w.get("start_ts") if w else None,
+                    end_ts=w.get("end_ts") if w else None,
+                    features=w.get("features") if w else None,
+                )
+                if args.json:
+                    print(json.dumps(saved, indent=2))
+                else:
+                    print(f"Updated {saved['workout_id']} -> {saved['label']} (saved to personal sport model)")
+                return 0
         ov = build_life_overview(store, days_count=args.days)
     except ValueError as e:
         print(f"error: {e}", file=sys.stderr)
@@ -224,13 +271,18 @@ def cmd_workouts(args) -> int:
     if not workouts:
         print("No workouts detected or imported in this range.")
         return 0
-    print(f"{'Date':10s} {'Time':11s} {'Dur':>5s} {'AvgHR':>5s} {'MaxHR':>5s} {'Str':>5s} {'Kcal':>5s}  {'Label':22s}  ID")
+    print(f"{'Date':10s} {'Time':11s} {'Dur':>5s} {'AvgHR':>5s} {'MaxHR':>5s} {'Str':>5s} {'Kcal':>5s}  {'Label':22s} {'Conf':6s}  ID")
     for w in workouts:
         span = f"{w.get('start') or '--:--'}-{w.get('end') or '--:--'}"
         cal = "-" if w.get("calories_kcal") is None else str(w["calories_kcal"])
         st = "-" if w.get("strain") is None else str(w["strain"])
+        conf = "ok" if w.get("feedback_status") == "confirmed" else (w.get("confidence") or "-")
         print(f"{w['date']:10s} {span:11s} {w['duration_min']:4d}m {str(w.get('avg_hr') or '-'):>5s} "
-              f"{str(w.get('max_hr') or '-'):>5s} {st:>5s} {cal:>5s}  {w['label']:22s}  {w['id']}")
+              f"{str(w.get('max_hr') or '-'):>5s} {st:>5s} {cal:>5s}  {w['label']:22s} {conf:6s}  {w['id']}")
+        cands = w.get("candidates") or []
+        if w.get("source") == "strap" and w.get("feedback_status") != "confirmed" and len(cands) > 1:
+            alts = ", ".join(f"{c['sport']} {round(c['confidence'] * 100)}%" for c in cands)
+            print(f"           candidates: {alts}  |  {w.get('reason') or ''}")
     return 0
 
 

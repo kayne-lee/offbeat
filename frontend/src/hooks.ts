@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  api, EXPECTED_API_VERSION, type Info, type LiveEvent, type LiveReading, type LiveState, type Minute, type NormalsResponse,
-  type RecoveryModelInfo, type StagesResponse, type StrapSnapshot, type Summary, type SummaryJob, type SyncState,
+  api, EXPECTED_API_VERSION, type DayDetail, type DetectedActivity, type Info, type LiveEvent, type LiveReading,
+  type LiveState, type Minute, type NormalsResponse, type RecoveryModelInfo, type StagesResponse, type StrapSnapshot,
+  type Summary, type SummaryJob, type SyncState,
 } from "./api";
 
 /** Width of an element in CSS pixels, kept current with a ResizeObserver. Charts draw at this width. */
@@ -34,33 +35,61 @@ export function useSummary(days: number, reloadKey: number) {
   return { summary, error };
 }
 
-const dayCache = new Map<string, Minute[]>();
+const dayCache = new Map<string, DayDetail>();
 
 export function useDayMinutes(date: string | null, reloadKey: number) {
-  const [state, setState] = useState<{ date: string | null; minutes: Minute[] | null; error: string | null }>({
-    date: null, minutes: null, error: null,
+  const [nonce, setNonce] = useState(0);
+  const [state, setState] = useState<{
+    date: string | null;
+    minutes: Minute[] | null;
+    activities: DetectedActivity[];
+    sportCatalog: string[];
+    error: string | null;
+  }>({
+    date: null, minutes: null, activities: [], sportCatalog: [], error: null,
   });
+  const refresh = useCallback(() => {
+    if (date) dayCache.delete(`${reloadKey}:${date}`);
+    setNonce((n) => n + 1);
+  }, [date, reloadKey]);
+
   useEffect(() => {
     if (!date) return;
     const key = `${reloadKey}:${date}`;
     const hit = dayCache.get(key);
     if (hit) {
-      setState({ date, minutes: hit, error: null });
+      setState({
+        date,
+        minutes: hit.minutes,
+        activities: hit.activities ?? [],
+        sportCatalog: hit.sport_catalog ?? [],
+        error: null,
+      });
       return;
     }
     let live = true;
     api.day(date).then(
       (r) => {
-        dayCache.set(key, r.minutes);
-        if (live) setState({ date, minutes: r.minutes, error: null });
+        dayCache.set(key, r);
+        if (live) {
+          setState({
+            date,
+            minutes: r.minutes,
+            activities: r.activities ?? [],
+            sportCatalog: r.sport_catalog ?? [],
+            error: null,
+          });
+        }
       },
-      (e: Error) => live && setState({ date, minutes: null, error: e.message }),
+      (e: Error) => live && setState({ date, minutes: null, activities: [], sportCatalog: [], error: e.message }),
     );
     return () => {
       live = false;
     };
-  }, [date, reloadKey]);
-  return state.date === date ? state : { date, minutes: null, error: null };
+  }, [date, reloadKey, nonce]);
+  return state.date === date
+    ? { ...state, refresh }
+    : { date, minutes: null, activities: [] as DetectedActivity[], sportCatalog: [] as string[], error: null, refresh };
 }
 
 const stagesCache = new Map<string, StagesResponse>();

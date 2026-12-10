@@ -456,9 +456,12 @@ def build_life_overview(
     bounds = zone_boundaries(hr_max, rhr_med)
 
     # Load strap samples for the last 30 days (for daily zones, calories, workouts, and selected-day stress).
+    from .activities import PersonalSportModel, SPORT_CATALOG, load_activity_feedback
+
     sel_d = dt.date.fromisoformat(selected_date)
     start_30 = int(dt.datetime.combine(ref_today - dt.timedelta(days=29), dt.time(0), tz).timestamp())
     end_30 = int(dt.datetime.combine(ref_today + dt.timedelta(days=1), dt.time(0), tz).timestamp())
+    store.backfill_imu(start_30, end_30)
     samples_30 = store.samples(start_30, end_30)
 
     # Group strap samples by local calendar date.
@@ -468,7 +471,12 @@ def build_life_overview(
         by_day_samples.setdefault(d_iso, []).append(s)
 
     labels = load_workout_labels(store)
-    strap_workouts = detect_workouts(samples_30, profile, hr_max, rhr_med, tz=tz, labels=labels, today=ref_today)
+    personal_sports = PersonalSportModel.from_store(store)
+    fb_map = load_activity_feedback(store)
+    strap_workouts = detect_workouts(
+        samples_30, profile, hr_max, rhr_med, tz=tz, labels=labels, today=ref_today,
+        personal=personal_sports, feedback=fb_map,
+    )
     first_date = days[0].date if days else ref_today.isoformat()
     last_date = days[-1].date if days else ref_today.isoformat()
     whoop_w = imported_workouts(store, first_date, last_date, labels=labels)
@@ -572,6 +580,7 @@ def build_life_overview(
         "sleep_coach": sleep_c,
         "strain_target": s_target,
         "workouts": workouts[:30],
+        "sport_catalog": list(SPORT_CATALOG),
         "respiratory_rate": {
             "latest": resp_map.get(resp_date) if resp_date else None,
             "unit": "rpm",

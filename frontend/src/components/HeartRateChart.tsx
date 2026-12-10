@@ -1,13 +1,20 @@
 import { useMemo, useState, type PointerEvent } from "react";
+import type { DetectedActivity } from "../api";
 import { fmtClock, fmtLong, isNum, niceTicks, parseDate } from "../format";
 import { useDayMinutes, useWidth } from "../hooks";
 import { Tip } from "./Tip";
 
 const L = 30, R = 4, T = 10, B = 26;
 
-export function HeartRateChart({ date, reloadKey, imported }: { date: string | null; reloadKey: number; imported?: boolean }) {
+export function HeartRateChart({ date, reloadKey, imported, activities: activitiesProp }: {
+  date: string | null;
+  reloadKey: number;
+  imported?: boolean;
+  activities?: DetectedActivity[];
+}) {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const { minutes, error } = useDayMinutes(date, reloadKey);
+  const { minutes, activities: dayActivities, error } = useDayMinutes(date, reloadKey);
+  const activities = activitiesProp ?? dayActivities;
   const mins = useMemo(() => (minutes ?? []).filter((m) => isNum(m.hr)) as { t: number; hr: number; state: string }[],
     [minutes]);
   const [hover, setHover] = useState<number | null>(null);
@@ -21,14 +28,15 @@ export function HeartRateChart({ date, reloadKey, imported }: { date: string | n
       ? "WHOOP's export has no minute-by-minute heart rate, so this day has none."
       : "No heart rate recorded for this day."}</div>;
   }
-  else if (width) body = <Plot date={date} mins={mins} W={width} hover={hover} setHover={setHover} />;
+  else if (width) body = <Plot date={date} mins={mins} activities={activities} W={width} hover={hover} setHover={setHover} />;
 
   return <div className="chart" ref={ref}>{body}</div>;
 }
 
-function Plot({ date, mins, W, hover, setHover }: {
+function Plot({ date, mins, activities, W, hover, setHover }: {
   date: string;
   mins: { t: number; hr: number; state: string }[];
+  activities: DetectedActivity[];
   W: number;
   hover: number | null;
   setHover: (i: number | null) => void;
@@ -74,13 +82,27 @@ function Plot({ date, mins, W, hover, setHover }: {
     setHover(Math.abs(mins[a].t - t) < Math.abs(mins[b].t - t) ? a : b);
   };
   const h = hover !== null ? mins[hover] : null;
+  const actSpans = useMemo(
+    () => activities.filter((a) => isNum(a.start_ts) && isNum(a.end_ts)) as (DetectedActivity & { start_ts: number; end_ts: number })[],
+    [activities],
+  );
+  const hoverAct = h ? actSpans.find((a) => h.t >= a.start_ts && h.t < a.end_ts) : undefined;
 
   return (
     <>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Heart rate on ${fmtLong(date)}`}>
         {spans.map(([a, b]) => (
-          <rect key={a} className="sleep-band" x={x(a)} y={T} width={Math.max(1, x(b) - x(a))} height={H - T - B} rx={4} />
+          <rect key={`s-${a}`} className="sleep-band" x={x(a)} y={T} width={Math.max(1, x(b) - x(a))} height={H - T - B} rx={4} />
         ))}
+        {actSpans.map((a) => {
+          const x1 = Math.max(L, x(a.start_ts));
+          const x2 = Math.min(W - R, x(a.end_ts));
+          return x2 > x1 ? (
+            <rect key={a.id} className="activity-band" x={x1} y={T} width={Math.max(2, x2 - x1)} height={H - T - B} rx={4}>
+              <title>{`${a.label} (${a.start ?? ""}–${a.end ?? ""})`}</title>
+            </rect>
+          ) : null;
+        })}
         <g className="axis">
           {niceTicks(lo, hi, 3).map((v) => (
             <g key={v}>
@@ -106,7 +128,7 @@ function Plot({ date, mins, W, hover, setHover }: {
       </svg>
       {h && (
         <Tip x={x(h.t)} y={y(h.hr)} width={W}>
-          {`${fmtClock(h.t)} · ${h.hr} bpm${h.state === "SLEEP" ? " · asleep" : ""}`}
+          {`${fmtClock(h.t)} · ${h.hr} bpm${h.state === "SLEEP" ? " · asleep" : hoverAct ? ` · ${hoverAct.label}` : ""}`}
         </Tip>
       )}
     </>

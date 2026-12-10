@@ -484,6 +484,9 @@ class _MinuteBin:
     hr_mean: float
     hr_max: int
     accel_mean: float
+    accel_p95: float
+    grav_delta: float
+    skin_temp: float | None
     move_frac: float
     run_frac: float
     walk_frac: float
@@ -502,6 +505,23 @@ def _bin_minutes(samples: list[Sample]) -> list[_MinuteBin]:
         if not hrs:
             continue
         accels = [s.dyn_accel_g for s in g if s.dyn_accel_g is not None]
+        if accels:
+            acc_sorted = sorted(accels)
+            acc_p95 = acc_sorted[min(len(acc_sorted) - 1, int(0.95 * (len(acc_sorted) - 1)))]
+            acc_mean = statistics.fmean(accels)
+        else:
+            acc_p95 = 0.0
+            acc_mean = 0.0
+        g_deltas: list[float] = []
+        prev_g: tuple[int, float, float, float] | None = None
+        for s in g:
+            if s.gravity_x is not None and s.gravity_y is not None and s.gravity_z is not None:
+                if prev_g is not None and 0 < s.t - prev_g[0] <= 3:
+                    dt_s = s.t - prev_g[0]
+                    dx, dy, dz = s.gravity_x - prev_g[1], s.gravity_y - prev_g[2], s.gravity_z - prev_g[3]
+                    g_deltas.append(math.sqrt(dx * dx + dy * dy + dz * dz) / dt_s)
+                prev_g = (s.t, s.gravity_x, s.gravity_y, s.gravity_z)
+        temps = [s.skin_c for s in g if s.skin_c is not None]
         acts = [s.activity for s in g if s.activity is not None]
         st_vals = [s.steps for s in g if s.steps is not None]
         steps = 0
@@ -516,7 +536,10 @@ def _bin_minutes(samples: list[Sample]) -> list[_MinuteBin]:
             minute_ts=mts,
             hr_mean=statistics.fmean(hrs),
             hr_max=max(hrs),
-            accel_mean=statistics.fmean(accels) if accels else 0.0,
+            accel_mean=acc_mean,
+            accel_p95=acc_p95,
+            grav_delta=statistics.fmean(g_deltas) if g_deltas else 0.0,
+            skin_temp=statistics.median(temps) if temps else None,
             move_frac=run_frac + walk_frac,
             run_frac=run_frac,
             walk_frac=walk_frac,
@@ -552,10 +575,14 @@ def detect_workouts(
     tz=None,
     labels: dict[str, dict] | None = None,
     min_duration_min: int = 10,
-    max_gap_min: int = 3,
+    max_gap_min: int = 4,
     today: dt.date | None = None,
+    personal=None,
+    feedback: dict[str, dict] | None = None,
 ) -> list[dict]:
-    """Auto-detect workout periods from sustained elevated HR + motion."""
+    """Auto-detect workout periods across cardio, walking, strength, court/burst, and restorative sessions."""
+    from .activities import classify_activity, extract_activity_features
+
     if not samples:
         return []
     tz = tz or dt.datetime.now().astimezone().tzinfo
@@ -564,20 +591,40 @@ def detect_workouts(
         return []
     bounds = zone_boundaries(hr_max, rhr)
     if hr_max and rhr:
-        hr_thresh = max(100.0, rhr + 0.45 * (hr_max - rhr))
+        hr_thresh = max(100.0, rhr + 0.42 * (hr_max - rhr))
     elif rhr:
-        hr_thresh = max(105.0, rhr + 38.0)
+        hr_thresh = max(105.0, rhr + 36.0)
     else:
-        hr_thresh = 112.0
+        hr_thresh = 110.0
+
+    low_hr_thresh = max(84.0, (rhr + 26.0) if rhr else 86.0)
+    # Estimate quiet waking skin temp baseline for thermal/sauna detection
+    awake_temps = [b.skin_temp for b in bins if not b.asleep and b.skin_temp is not None]
+    base_temp = statistics.median(awake_temps) if len(awake_temps) >= 30 else None
 
     def is_active(b: _MinuteBin) -> bool:
         if b.asleep:
             return False
-        motion = b.accel_mean >= 0.08 or b.move_frac >= 0.3 or b.steps >= 30
+        motion = b.accel_mean >= 0.08 or b.move_frac >= 0.30 or b.steps >= 30
         if b.hr_mean >= hr_thresh and motion:
             return True
-        # Stationary cardio / lifting where wrist motion may be low but HR is clearly sustained high.
-        if b.hr_mean >= hr_thresh + 15.0:
+        # Stationary cardio / cycling / lifting where wrist motion may be low but HR is clearly sustained high.
+        if b.hr_mean >= hr_thresh + 14.0:
+            return True
+        # Intermittent strength / court-sport bursts (high peak-g or wrist orientation rotation at moderate HR).
+        if b.hr_mean >= hr_thresh - 10.0 and (b.accel_p95 >= 0.35 or b.grav_delta >= 0.18):
+            return True
+        # Brisk walking below cardio HR threshold.
+        if b.walk_frac >= 0.60 and b.steps >= 70 and b.hr_mean >= low_hr_thresh:
+            return True
+        # Thermal / sauna session (elevated HR, minimal motion, clear skin temperature elevation).
+        if (
+            base_temp is not None
+            and b.skin_temp is not None
+            and (b.skin_temp - base_temp) >= 1.2
+            and b.hr_mean >= low_hr_thresh
+            and b.accel_mean < 0.05
+        ):
             return True
         return False
 
@@ -590,24 +637,60 @@ def detect_workouts(
         else:
             runs.append([b])
 
+    fb_map = feedback or {}
     age = profile.effective_age(today)
     workouts: list[dict] = []
+    seen_spans: set[tuple[int, int]] = set()
     for run in runs:
         start_ts = run[0].minute_ts
         end_ts = run[-1].minute_ts + 60
+        wid = f"strap:{start_ts}"
+        fb = fb_map.get(wid)
+        if fb and fb.get("status") in ("dismissed", "merged"):
+            continue
+        if fb and fb.get("start_ts") and fb.get("end_ts"):
+            start_ts = int(fb["start_ts"])
+            end_ts = int(fb["end_ts"])
+        if (start_ts, end_ts) in seen_spans:
+            continue
+        seen_spans.add((start_ts, end_ts))
+
         dur_min = round((end_ts - start_ts) / 60.0)
         if dur_min < min_duration_min:
             continue
-        # Collect full span of samples for accurate HR, strain, zones, calories.
+        # Collect full span of samples for accurate HR, strain, zones, calories, and multi-sport features.
         span_bins = [b for b in bins if start_ts <= b.minute_ts < end_ts]
+        if not span_bins:
+            continue
         hrs = [b.hr_mean for b in span_bins]
         mean_hr = statistics.fmean(hrs)
-        if mean_hr < hr_thresh - 5.0:
+        if mean_hr < low_hr_thresh - 4.0:
             continue
-        wid = f"strap:{start_ts}"
-        auto_label = _classify_workout(span_bins, hr_max)
-        override = (labels or {}).get(wid)
         span_samples = [s for s in samples if start_ts <= s.t < end_ts]
+        feat = extract_activity_features(span_samples, hr_max, rhr, tz=tz)
+        if feat is not None:
+            clf = classify_activity(feat, personal=personal)
+            auto_label = clf["sport"]
+            candidates = clf["candidates"]
+            confidence = clf["confidence"]
+            confidence_score = clf["confidence_score"]
+            reason = clf["reason"]
+            feat_dict = feat.to_dict()
+        else:
+            auto_label = _classify_workout(span_bins, hr_max)
+            candidates = [{"sport": auto_label, "confidence": 0.5, "source": "model"}]
+            confidence = "low"
+            confidence_score = 0.5
+            reason = f"avg {round(mean_hr)} bpm"
+            feat_dict = None
+
+        override = (labels or {}).get(wid)
+        fb_label = fb.get("label") if fb and fb.get("status") == "confirmed" else None
+        fb_notes = fb.get("notes") if fb else None
+        final_label = fb_label or (override["label"] if override else auto_label)
+        final_notes = fb_notes or (override["notes"] if override else None)
+        is_confirmed = bool(fb and fb.get("status") == "confirmed") or bool(override)
+
         z_info = zones_from_samples(span_samples, bounds)
         cals = None
         if age is not None and profile.weight_kg is not None:
@@ -622,10 +705,16 @@ def detect_workouts(
             "start_ts": start_ts,
             "end_ts": end_ts,
             "duration_min": dur_min,
-            "label": override["label"] if override else auto_label,
+            "label": final_label,
             "auto_label": auto_label,
-            "custom_label": bool(override),
-            "notes": override["notes"] if override else None,
+            "custom_label": bool(fb_label or override),
+            "feedback_status": "confirmed" if is_confirmed else "unconfirmed",
+            "confidence": confidence,
+            "confidence_score": confidence_score,
+            "candidates": candidates,
+            "reason": reason,
+            "features": feat_dict,
+            "notes": final_notes,
             "avg_hr": round(mean_hr),
             "max_hr": max(b.hr_max for b in span_bins),
             "strain": round(day_strain(hrs), 1),

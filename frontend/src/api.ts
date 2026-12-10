@@ -37,6 +37,39 @@ export type Summary = {
 
 export type Minute = { t: number; hr: number | null; state: "SLEEP" | "WAKE" };
 
+export type ActivityCandidate = { sport: string; confidence: number; source: "personal" | "model" };
+
+export type DetectedActivity = {
+  id: string;
+  date: string;
+  start: string | null;
+  end: string | null;
+  start_ts: number | null;
+  end_ts: number | null;
+  duration_min: number;
+  label: string;
+  auto_label: string;
+  custom_label: boolean;
+  feedback_status?: "confirmed" | "unconfirmed";
+  confidence?: "high" | "medium" | "low";
+  confidence_score?: number;
+  candidates?: ActivityCandidate[];
+  reason?: string;
+  features?: Record<string, unknown> | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  strain: number | null;
+  calories_kcal: number | null;
+  source: "strap" | "whoop";
+};
+
+export type DayDetail = {
+  date: string;
+  minutes: Minute[];
+  activities?: DetectedActivity[];
+  sport_catalog?: string[];
+};
+
 /** Why a strap operation failed, so the page can show the right steps. */
 export type ErrorKind = "not_paired" | "not_found" | "bluetooth" | "error";
 /** The strap operation currently holding the Bluetooth link, if any. */
@@ -499,7 +532,7 @@ async function uploadExport(file: File): Promise<ImportResult> {
 
 const liveApi = {
   summary: (days: number) => call<Summary>(`/api/summary?days=${days}`),
-  day: (date: string) => call<{ date: string; minutes: Minute[] }>(`/api/day?date=${date}`),
+  day: (date: string) => call<DayDetail>(`/api/day?date=${date}`),
   syncState: () => call<SyncState>("/api/sync"),
   startSync: () => call<SyncState & { error?: string }>("/api/sync", { method: "POST" }),
   life: (days: number, date?: string | null, wake?: string | null) => {
@@ -517,6 +550,15 @@ const liveApi = {
     call<{ error?: string }>("/api/journal", post({ date, behavior, value, notes })),
   labelWorkout: (workout_id: string, label: string) =>
     call<{ error?: string }>("/api/workouts/label", post({ workout_id, label })),
+  workoutFeedback: (payload: {
+    action: "confirm" | "relabel" | "dismiss" | "merge";
+    workout_id?: string;
+    workout_ids?: string[];
+    label?: string;
+    start_ts?: number | null;
+    end_ts?: number | null;
+    features?: Record<string, unknown> | null;
+  }) => call<{ error?: string }>("/api/workouts/feedback", post(payload)),
   logCycle: (start_date: string, notes?: string) =>
     call<{ error?: string }>("/api/cycle", post({ start_date, notes })),
   info: () => call<Info>("/api/info"),

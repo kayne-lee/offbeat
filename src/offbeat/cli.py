@@ -307,9 +307,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--wake", default=None, help="target wake time HH:MM for sleep planner")
     p.add_argument("--json", action="store_true")
 
-    p = sub.add_parser("workouts", help="auto-detected and imported workouts (with optional label editing)")
+    p = sub.add_parser("workouts", help="auto-detected and imported workouts (confirm, relabel, merge, dismiss)")
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--set-label", nargs=2, metavar=("WORKOUT_ID", "LABEL"), default=None)
+    p.add_argument("--confirm", metavar="WORKOUT_ID", default=None, help="confirm a detected activity and train your personal sport model")
+    p.add_argument("--dismiss", metavar="WORKOUT_ID", default=None, help="dismiss a false-positive detected activity")
+    p.add_argument("--merge", nargs=2, metavar=("ID1", "ID2"), default=None, help="merge two adjacent detected activities")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("journal", help="log daily behaviors and inspect their estimated impact")

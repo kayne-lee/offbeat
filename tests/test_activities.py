@@ -1,0 +1,239 @@
+"""Synthetic tests for multi-sport activity detection, classification, personal templates, and feedback."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import math
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from offbeat.activities import (
+    PersonalSportModel,
+    SPORT_CATALOG,
+    classify_activity,
+    extract_activity_features,
+    load_activity_feedback,
+    merge_activities,
+    save_activity_feedback,
+)
+from offbeat.fitness import detect_workouts
+from offbeat.profile import UserProfile
+from offbeat.store import Sample, Store
+from offbeat.web.server import App, _handler
+
+UTC = dt.timezone.utc
+
+
+def _synth_session(
+    start_ts: int,
+    duration_min: int,
+    *,
+    hr_base: int,
+    hr_amp: int = 0,
+    spm: int = 0,
+    spm_bursty: bool = False,
+    activity: str = "still",
+    accel_base: float = 0.05,
+    accel_spike: float = 0.0,
+    grav_omega: float = 0.0,
+    temp_start: float = 33.5,
+    temp_end: float = 33.5,
+) -> list[Sample]:
+    """Generate synthetic 1 Hz samples for a single workout session."""
+    n = duration_min * 60
+    samples: list[Sample] = []
+    steps = 0.0
+    for i in range(n):
+        minute = i // 60
+        hr = hr_base + (hr_amp if (minute % 2 == 0) else -hr_amp)
+        cur_spm = spm * (1.8 if (spm_bursty and minute % 2 == 0) else (0.2 if spm_bursty else 1.0))
+        steps += cur_spm / 60.0
+        # Periodic spike every 15 s when accel_spike > 0
+        acc = accel_spike if (accel_spike > 0 and i % 15 == 0) else accel_base
+        gx = math.cos(grav_omega * i) if grav_omega > 0 else 0.0
+        gy = math.sin(grav_omega * i) if grav_omega > 0 else 0.0
+        gz = 0.9 if grav_omega == 0 else 0.3
+        temp = temp_start + (temp_end - temp_start) * (i / max(1, n - 1))
+        samples.append(Sample(
+            t=start_ts + i,
+            hr=max(45, hr),
+            rr=(int(60000 / max(45, hr)),),
+            skin_c=round(temp, 2),
+            spo2=None,
+            state="WAKE",
+            steps=int(steps) % 65536,
+            activity=activity,
+            dyn_accel_g=acc,
+            gravity_x=gx,
+            gravity_y=gy,
+            gravity_z=gz,
+            cadence_raw=int(cur_spm),
+        ))
+    return samples
+
+
+def test_sport_catalog_has_25_plus_sports():
+    assert len(SPORT_CATALOG) >= 25
+    for expected in ("Running", "Walking", "Cycling", "Volleyball", "Basketball", "Weightlifting", "Yoga", "Sauna"):
+        assert expected in SPORT_CATALOG
+
+
+def test_zero_shot_classifier_separates_core_archetypes():
+    t0 = int(dt.datetime(2026, 5, 10, 17, 0, tzinfo=UTC).timestamp())
+
+    # Running: high steady HR, high steady cadence, run activity_class
+    run_s = _synth_session(t0, 30, hr_base=160, hr_amp=1, spm=160, activity="run", accel_base=0.55)
+    run_clf = classify_activity(extract_activity_features(run_s, 195, 52, tz=UTC))
+    assert run_clf["sport"] == "Running"
+    assert len(run_clf["candidates"]) == 3
+
+    # Cycling: sustained high HR, near-zero steps, low wrist gravity change
+    cyc_s = _synth_session(t0, 40, hr_base=145, hr_amp=2, spm=4, activity="still", accel_base=0.09, grav_omega=0.04)
+    cyc_clf = classify_activity(extract_activity_features(cyc_s, 195, 52, tz=UTC))
+    assert cyc_clf["sport"] in ("Cycling", "Spin")
+
+    # Weightlifting / Strength: moderate oscillating HR, low steps, bursty peak-g + wrist rotation
+    lift_s = _synth_session(
+        t0, 45, hr_base=116, hr_amp=7, spm=18, spm_bursty=True, activity="still",
+        accel_base=0.12, accel_spike=0.55, grav_omega=0.22,
+    )
+    lift_clf = classify_activity(extract_activity_features(lift_s, 195, 52, tz=UTC))
+    assert lift_clf["sport"] in ("Weightlifting", "Strength Trainer", "Functional Fitness")
+
+    # Sauna: elevated HR, near-zero motion, +1.8 C skin temp rise
+    sauna_s = _synth_session(
+        t0, 20, hr_base=112, hr_amp=1, spm=0, activity="still",
+        accel_base=0.01, grav_omega=0.01, temp_start=33.5, temp_end=35.3,
+    )
+    sauna_clf = classify_activity(extract_activity_features(sauna_s, 195, 52, tz=UTC))
+    assert sauna_clf["sport"] == "Sauna"
+
+
+def test_few_shot_personal_volleyball_adaptation(tmp_path):
+    """After confirming 3 Volleyball sessions on Tuesday evenings, a similar court session ranks Volleyball #1."""
+    store = Store(tmp_path / "vb.db")
+    # Build 3 confirmed Tuesday 19:00 Volleyball sessions
+    for week in range(3):
+        t = int(dt.datetime(2026, 5, 5 + 7 * week, 19, 0, tzinfo=UTC).timestamp())  # Tuesdays
+        s = _synth_session(
+            t, 60, hr_base=138, hr_amp=6, spm=65, spm_bursty=True, activity="still",
+            accel_base=0.28, accel_spike=1.15, grav_omega=0.26,
+        )
+        feat = extract_activity_features(s, 195, 52, tz=UTC)
+        save_activity_feedback(store, f"strap:{t}", "confirmed", label="Volleyball", features=feat.to_dict())
+
+    personal = PersonalSportModel.from_store(store)
+    # New Tuesday 19:00 court session
+    t_new = int(dt.datetime(2026, 5, 26, 19, 0, tzinfo=UTC).timestamp())
+    s_new = _synth_session(
+        t_new, 55, hr_base=136, hr_amp=6, spm=62, spm_bursty=True, activity="still",
+        accel_base=0.29, accel_spike=1.10, grav_omega=0.25,
+    )
+    res = classify_activity(extract_activity_features(s_new, 195, 52, tz=UTC), personal=personal)
+    assert res["sport"] == "Volleyball"
+    assert res["candidates"][0]["source"] == "personal"
+    assert "Volleyball profile" in res["reason"]
+    store.close()
+
+
+def test_dismiss_false_positive_and_merge_spans(tmp_path):
+    store = Store(tmp_path / "fb.db")
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    t0 = int(dt.datetime(2026, 5, 10, 10, 0, tzinfo=UTC).timestamp())
+    # Two sessions separated by 12 minutes (> max_gap_min=4)
+    s1 = _synth_session(t0, 15, hr_base=148, spm=150, activity="run", accel_base=0.50)
+    gap = _synth_session(t0 + 15 * 60, 12, hr_base=72, spm=0, activity="still", accel_base=0.02)
+    s2 = _synth_session(t0 + 27 * 60, 15, hr_base=146, spm=148, activity="run", accel_base=0.48)
+    samples = s1 + gap + s2
+
+    ws = detect_workouts(samples, profile, 195, 52, tz=UTC)
+    assert len(ws) == 2
+
+    # Dismissing the second hides it
+    save_activity_feedback(store, ws[1]["id"], "dismissed")
+    ws_after_dismiss = detect_workouts(samples, profile, 195, 52, tz=UTC, feedback=load_activity_feedback(store))
+    assert len(ws_after_dismiss) == 1
+    assert ws_after_dismiss[0]["id"] == ws[0]["id"]
+
+    # Merging both combines them into one confirmed span
+    merge_activities(
+        store,
+        [ws[0]["id"], ws[1]["id"]],
+        start_ts=ws[0]["start_ts"],
+        end_ts=ws[1]["end_ts"],
+        label="Running",
+        features=ws[0]["features"],
+    )
+    ws_merged = detect_workouts(samples, profile, 195, 52, tz=UTC, feedback=load_activity_feedback(store))
+    assert len(ws_merged) == 1
+    assert ws_merged[0]["duration_min"] == 42
+    assert ws_merged[0]["feedback_status"] == "confirmed"
+    store.close()
+
+
+def test_http_day_activities_and_feedback_endpoint(tmp_path):
+    db = tmp_path / "srv.db"
+    store = Store(db)
+    t0 = int(dt.datetime(2026, 5, 10, 14, 0, tzinfo=UTC).timestamp())
+    sess = _synth_session(t0, 20, hr_base=155, spm=158, activity="run", accel_base=0.55)
+    with store.db:
+        store.db.executemany(
+            "INSERT INTO biometrics VALUES (?,?,?,?,?,?,?,?,?,?)",
+            [(s.t, i, s.hr, json.dumps(list(s.rr)), s.skin_c, s.spo2, s.state, s.activity, s.steps, s.dyn_accel_g)
+             for i, s in enumerate(sess)],
+        )
+    store.close()
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _handler(App(str(db), False)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}"
+    try:
+        with urllib.request.urlopen(f"{base}/api/day?date=2026-05-10") as r:
+            day_data = json.loads(r.read())
+        assert len(day_data["activities"]) == 1
+        act = day_data["activities"][0]
+        assert act["label"] == "Running"
+        assert len(day_data["sport_catalog"]) >= 25
+
+        # Relabel via /api/workouts/feedback
+        req = urllib.request.Request(
+            f"{base}/api/workouts/feedback",
+            data=json.dumps({
+                "action": "relabel",
+                "workout_id": act["id"],
+                "label": "Soccer",
+                "start_ts": act["start_ts"],
+                "end_ts": act["end_ts"],
+                "features": act["features"],
+            }).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req) as r:
+            assert r.status == 200
+            fb = json.loads(r.read())
+            assert fb["label"] == "Soccer" and fb["status"] == "confirmed"
+
+        # Verify persisted relabel on next GET /api/day
+        with urllib.request.urlopen(f"{base}/api/day?date=2026-05-10") as r:
+            day_data2 = json.loads(r.read())
+        assert day_data2["activities"][0]["label"] == "Soccer"
+        assert day_data2["activities"][0]["feedback_status"] == "confirmed"
+
+        # Cross-origin POST is refused with 403
+        bad = urllib.request.Request(
+            f"{base}/api/workouts/feedback",
+            data=json.dumps({"action": "dismiss", "workout_id": act["id"]}).encode(),
+            method="POST",
+            headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+        )
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(bad)
+        assert e.value.code == 403
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
