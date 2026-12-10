@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import mimetypes
 import queue
 import statistics
@@ -32,6 +33,8 @@ from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_nigh
 from ..store import Store
 from . import demo
 from .jobs import LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_link  # noqa: F401  (SyncJob: re-export)
+
+log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
 MAX_DAYS = 400
@@ -389,8 +392,8 @@ def _handler(app: App):
     class Handler(BaseHTTPRequestHandler):
         server_version = "offbeat"
 
-        def log_message(self, *args) -> None:  # keep the terminal quiet
-            pass
+        def log_message(self, format: str, *args) -> None:
+            log.debug("HTTP %s " + format, self.address_string(), *args)
 
         def _security_headers(self) -> None:
             self.send_header("X-Content-Type-Options", "nosniff")
@@ -685,6 +688,7 @@ def serve(db: str, host: str = "127.0.0.1", port: int | None = None, demo_mode: 
         if httpd is None:
             httpd = ThreadingHTTPServer((host, 0), _handler(app))
     url = f"http://{host}:{httpd.server_port}/"
+    log.info("Dashboard server listening at %s (demo=%s)", url, demo_mode)
     print(f"offbeat dashboard at {url}{'  (demo data)' if demo_mode else ''}  (Ctrl-C to stop)", flush=True)  # seen at once even when piped
     if open_browser:
         threading.Timer(0.4, webbrowser.open, (url,)).start()
@@ -693,4 +697,5 @@ def serve(db: str, host: str = "127.0.0.1", port: int | None = None, demo_mode: 
     except KeyboardInterrupt:
         pass
     finally:
+        log.info("Dashboard server shutting down")
         httpd.server_close()

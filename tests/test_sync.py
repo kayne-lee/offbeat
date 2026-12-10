@@ -176,3 +176,101 @@ def test_concurrent_store_init_on_legacy_db_does_not_deadlock(tmp_path):
     for t in threads:
         t.join()
     assert errors == []
+
+
+def test_mid_sync_send_disconnect_commits_pending_and_logs_sync(tmp_path):
+    """If send() raises BleakError mid-sync (e.g. strap disconnected), pending frames and sync log are still written."""
+    from bleak.exc import BleakError
+
+    store = Store(tmp_path / "t.db")
+    ack_calls = 0
+
+    async def flaky_send(cmd, args):
+        nonlocal ack_calls
+        if cmd == 23:  # HISTORICAL_DATA_RESULT
+            ack_calls += 1
+            if ack_calls == 2:
+                raise BleakError("Device disconnected")
+
+    async def scenario():
+        sync = HistorySync(store, flaky_send)
+        sync.feed(r18_at(1_790_000_000, 1))
+        sync.feed(history_end(b"TOKEN111"))
+        sync.feed(r18_at(1_790_000_010, 2))
+        sync.feed(history_end(b"TOKEN222"))
+        # Extra unacknowledged frame that would stay in pending if disconnect happens before HISTORY_END
+        return await sync.run(idle_seconds=1)
+
+    with pytest.raises(BleakError, match="disconnected"):
+        asyncio.run(scenario())
+
+    assert store.db.execute("SELECT COUNT(*) FROM biometrics").fetchone()[0] == 2
+    row = store.db.execute("SELECT chunks, records, complete FROM syncs").fetchone()
+    assert row == (2, 2, 0)
+    store.close()
+
+
+def test_mid_sync_abort_failure_still_flushes_pending_and_logs(tmp_path):
+    """If ABORT_HISTORICAL_TRANSMITS raises because the link already closed, pending frames and sync log are still saved."""
+    from bleak.exc import BleakError
+
+    store = Store(tmp_path / "t.db")
+
+    async def send(cmd, args):
+        if cmd == 20:  # ABORT_HISTORICAL_TRANSMITS
+            raise BleakError("link closed")
+
+    async def scenario():
+        sync = HistorySync(store, send)
+        sync.feed(r18_at(1_790_000_000, 1))
+        sync.feed(r18_at(1_790_000_001, 2))
+        return await sync.run(idle_seconds=0.15)
+
+    result = asyncio.run(scenario())
+    assert not result.complete and result.chunks == 0 and result.records == 2
+    assert store.db.execute("SELECT COUNT(*) FROM biometrics").fetchone()[0] == 2
+    row = store.db.execute("SELECT chunks, records, complete FROM syncs").fetchone()
+    assert row == (0, 2, 0)
+    store.close()
+
+
+@pytest.mark.parametrize("exc_cls", [lambda: __import__("bleak.exc", fromlist=["BleakError"]).BleakError("gatt failure"),
+                                     asyncio.CancelledError])
+def test_strap_link_aenter_cleans_up_on_notify_failure(monkeypatch, exc_cls):
+    """Non-pairing BleakError or CancelledError during _start_notify must disconnect the BleakClient."""
+    import offbeat.ble as ble
+
+    disconnected = []
+
+    class FakeDev:
+        name = "WHOOP TEST"
+
+    class FakeClient:
+        def __init__(self, dev, timeout=30):
+            self.is_connected = False
+
+        async def connect(self):
+            self.is_connected = True
+
+        async def start_notify(self, uuid, cb):
+            raise exc_cls()
+
+        async def disconnect(self):
+            self.is_connected = False
+            disconnected.append(True)
+
+    async def fake_find(*args, **kwargs):
+        return FakeDev()
+
+    monkeypatch.setattr(ble.BleakScanner, "find_device_by_filter", fake_find)
+    monkeypatch.setattr(ble, "BleakClient", FakeClient)
+
+    async def scenario():
+        link = ble.StrapLink(scan_timeout=1, pairing_wait=1)
+        async with link:
+            pass
+
+    with pytest.raises(BaseException):
+        asyncio.run(scenario())
+
+    assert disconnected == [True]

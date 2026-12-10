@@ -481,3 +481,48 @@ def test_all_frontend_api_routes_exist_in_server():
     assert routes, "expected frontend to reference /api/ routes"
     missing = sorted(r for r in routes if f'"{r}"' not in server_src)
     assert not missing, f"Frontend references API routes missing from server.py: {missing}"
+
+
+def test_connect_timeout_releases_strap_gate_and_cleans_up_link(tmp_path):
+    """A hung CoreBluetooth connect in SyncJob, StatusJob, or LiveJob must time out, clean up, and release StrapGate."""
+    import asyncio
+    from offbeat.web.jobs import LiveJob, StatusJob, StrapGate, SyncJob
+
+    exits: list[str] = []
+
+    class HangingLink:
+        def __init__(self, label: str):
+            self.label = label
+
+        async def __aenter__(self):
+            await asyncio.sleep(10)
+            return self
+
+        async def __aexit__(self, *exc):
+            exits.append(self.label)
+
+    gate = StrapGate()
+    db = str(tmp_path / "t.db")
+
+    sync_job = SyncJob(db, gate=gate, link_factory=lambda: HangingLink("sync"), connect_timeout=0.05)
+    assert sync_job.start()
+    wait_for(lambda: not sync_job.snapshot()["running"])
+    snap = sync_job.snapshot()
+    assert snap["phase"] == "failed" and "stopped responding" in (snap["error"] or "")
+    assert gate.holder is None
+
+    status_job = StatusJob(gate=gate, link_factory=lambda: HangingLink("status"), connect_timeout=0.05)
+    assert status_job.start()
+    wait_for(lambda: not status_job.snapshot()["running"])
+    snap = status_job.snapshot()
+    assert snap["ok"] is False and "stopped responding" in (snap["error"] or "")
+    assert gate.holder is None
+
+    live_job = LiveJob(gate=gate, link_factory=lambda: HangingLink("live"), connect_timeout=0.05)
+    assert live_job.start()
+    wait_for(lambda: not live_job.snapshot()["running"])
+    snap = live_job.snapshot()
+    assert snap["phase"] == "failed" and "stopped responding" in (snap["error"] or "")
+    assert gate.holder is None
+
+    assert exits == ["sync", "status", "live"]

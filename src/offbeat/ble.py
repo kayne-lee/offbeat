@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from typing import Callable
 
@@ -9,6 +10,8 @@ from bleak import BleakClient, BleakScanner
 from bleak.exc import BleakError
 
 from .whoop5 import FrameError, Reassembler, build_command, decode_frame
+
+log = logging.getLogger(__name__)
 
 SERVICE = "fd4b0001-cce1-4033-93ce-002d5875f58a"
 TO_STRAP = "fd4b0002-cce1-4033-93ce-002d5875f58a"
@@ -69,16 +72,26 @@ class StrapLink:
         self.name: str | None = None
 
     async def __aenter__(self) -> "StrapLink":
+        log.info("BLE scan starting (timeout=%.1fs)", self.scan_timeout)
         dev = await BleakScanner.find_device_by_filter(is_strap, timeout=self.scan_timeout)
         if dev is None:
+            log.warning("BLE scan found no WHOOP strap within %.1fs", self.scan_timeout)
             raise StrapNotFound(
                 "No strap found. It only talks to one device at a time: turn off Bluetooth on your phone "
                 "(or quit the WHOOP app and NOOP), keep the strap close, and try again.")
         self.name = dev.name
+        log.info("BLE strap found: %s; connecting", self.name)
         self.client = BleakClient(dev, timeout=30)
-        await self.client.connect()
-        for uuid in FROM_STRAP:
-            await self._start_notify(uuid)
+        try:
+            await self.client.connect()
+            log.debug("BLE connected to %s; subscribing to %d characteristics", self.name, len(FROM_STRAP))
+            for uuid in FROM_STRAP:
+                await self._start_notify(uuid)
+        except BaseException as exc:
+            log.warning("BLE setup failed for %s (%s); cleaning up link", self.name, type(exc).__name__)
+            await self.__aexit__()
+            raise
+        log.info("BLE link ready: %s", self.name)
         return self
 
     async def _start_notify(self, uuid: str) -> None:
@@ -94,8 +107,10 @@ class StrapLink:
                 return
             except BleakError as e:
                 if not _is_pairing_error(e):
+                    log.warning("BLE notify failed on %s: %s", uuid, e)
                     raise
                 if loop.time() > deadline or not self.client.is_connected:
+                    log.warning("BLE pairing timed out or disconnected on %s", uuid)
                     await self.__aexit__()
                     raise StrapNotPaired(
                         "The strap only shares data with a paired device, and this Mac isn't paired with it.\n"
@@ -107,14 +122,20 @@ class StrapLink:
                         "Forget This Device and retry.") from e
                 self._forget_failed_notify(uuid)
                 if not prompted:
+                    log.info("Waiting for macOS Bluetooth pairing on %s (up to %.0fs)", self.name, self.pairing_wait)
                     print("Pairing with the strap. Accept the macOS pairing request if one appears...",
                           file=sys.stderr, flush=True)  # stdout may be carrying --json
                     prompted = True
                 await asyncio.sleep(2)
 
     async def __aexit__(self, *exc) -> None:
-        if self.client and self.client.is_connected:
-            await self.client.disconnect()
+        client = self.client
+        if client and client.is_connected:
+            log.debug("BLE disconnecting from %s", self.name)
+            try:
+                await client.disconnect()
+            except Exception as e:
+                log.warning("BLE disconnect error for %s: %s", self.name, e)
 
     def _on_notify(self, uuid: str, data: bytes) -> None:
         for raw in self._streams[uuid].feed(data):
@@ -156,12 +177,14 @@ class StrapLink:
             await self.send(command, args, timeout=timeout)
             raw = await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
+            log.warning("BLE request command=%d timed out after %.1fs", command, timeout)
             return None
         finally:
             self._waiting.pop(command, None)
         try:
             return decode_frame(raw)
         except FrameError:
+            log.debug("BLE response decode failed for command=%d", command)
             return None
 
 
