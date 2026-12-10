@@ -138,19 +138,22 @@ class StrapLink:
         for listener in self.hr_listeners:
             listener(hr, rr)
 
-    async def send(self, command: int, args: bytes = b"") -> None:
+    async def send(self, command: int, args: bytes = b"", timeout: float = 10.0) -> None:
         if command not in ALLOWED_COMMANDS:
             raise CommandNotAllowed(f"command {command} is not on the read-only allow list")
         assert self.client
         self._seq = (self._seq + 1) & 0xFF
-        await self.client.write_gatt_char(TO_STRAP, build_command(command, args, sequence=self._seq), response=True)
+        await asyncio.wait_for(
+            self.client.write_gatt_char(TO_STRAP, build_command(command, args, sequence=self._seq), response=True),
+            timeout=timeout,
+        )
 
     async def request(self, command: int, args: bytes = b"", timeout: float = 3, min_len: int = 0) -> dict | None:
         """Send a command and return its decoded COMMAND_RESPONSE, or None on timeout."""
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._waiting[command] = (min_len, fut)
         try:
-            await self.send(command, args)
+            await self.send(command, args, timeout=timeout)
             raw = await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
             return None

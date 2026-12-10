@@ -85,12 +85,28 @@ class Sample:
     cadence_raw: int | None = None
 
 
+SCHEMA_VERSION = 2
+
+
 class Store:
     def __init__(self, path: str | os.PathLike = DEFAULT_DB) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.path)
-        self.db.executescript(SCHEMA)
+        self.db = sqlite3.connect(self.path, timeout=15.0)
+        self.db.execute("PRAGMA busy_timeout=15000")
+        ver = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if ver < SCHEMA_VERSION:
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+            self.db.executescript(SCHEMA)
+            self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.db.commit()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     def close(self) -> None:
         self.db.close()
