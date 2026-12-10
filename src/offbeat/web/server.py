@@ -368,6 +368,7 @@ def _handler(app: App):
 
         def _write_body(self, body: bytes) -> None:
             try:
+                self.end_headers()
                 self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass  # browser closed the connection or aborted an in-flight request
@@ -379,7 +380,6 @@ def _handler(app: App):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self._security_headers()
-            self.end_headers()
             self._write_body(body)
 
         def _text(self, text: str, status: int) -> None:
@@ -388,7 +388,6 @@ def _handler(app: App):
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self._security_headers()
-            self.end_headers()
             self._write_body(body)
 
         def _file(self, path: Path) -> None:
@@ -400,7 +399,6 @@ def _handler(app: App):
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(body)))
             self._security_headers()
-            self.end_headers()
             self._write_body(body)
 
         def do_GET(self) -> None:
