@@ -198,7 +198,6 @@ def test_mid_sync_send_disconnect_commits_pending_and_logs_sync(tmp_path):
         sync.feed(history_end(b"TOKEN111"))
         sync.feed(r18_at(1_790_000_010, 2))
         sync.feed(history_end(b"TOKEN222"))
-        # Extra unacknowledged frame that would stay in pending if disconnect happens before HISTORY_END
         return await sync.run(idle_seconds=1)
 
     with pytest.raises(BleakError, match="disconnected"):
@@ -207,6 +206,30 @@ def test_mid_sync_send_disconnect_commits_pending_and_logs_sync(tmp_path):
     assert store.db.execute("SELECT COUNT(*) FROM biometrics").fetchone()[0] == 2
     row = store.db.execute("SELECT chunks, records, complete FROM syncs").fetchone()
     assert row == (2, 2, 0)
+    store.close()
+
+
+def test_cancelled_sync_flushes_pending_and_logs(tmp_path):
+    """If run() is cancelled while self.pending is non-empty, pending frames are still committed and logged."""
+    store = Store(tmp_path / "t.db")
+
+    async def send(cmd, args):
+        pass
+
+    async def scenario():
+        sync = HistorySync(store, send)
+        sync.feed(r18_at(1_790_000_000, 1))
+        sync.feed(r18_at(1_790_000_001, 2))
+        task = asyncio.create_task(sync.run(idle_seconds=5.0))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert store.db.execute("SELECT COUNT(*) FROM biometrics").fetchone()[0] == 2
+    row = store.db.execute("SELECT chunks, records, complete FROM syncs").fetchone()
+    assert row == (0, 2, 0)
     store.close()
 
 

@@ -68,14 +68,19 @@ def configure_logging(
 
     env_level = _parse_level(os.environ.get("OFFBEAT_LOG_LEVEL"))
     if verbosity >= 2:
-        stderr_level: int | None = logging.DEBUG
+        cli_level: int | None = logging.DEBUG
     elif verbosity == 1:
-        stderr_level = logging.INFO
+        cli_level = logging.INFO
     else:
-        stderr_level = env_level
+        cli_level = None
+
+    if cli_level is not None and env_level is not None:
+        stderr_level: int | None = min(cli_level, env_level)
+    else:
+        stderr_level = cli_level if cli_level is not None else env_level
 
     file_level = min(logging.INFO, stderr_level) if stderr_level is not None else logging.INFO
-    if env_level is not None and verbosity == 0:
+    if env_level is not None and cli_level is None:
         file_level = env_level
 
     formatter = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATEFMT)

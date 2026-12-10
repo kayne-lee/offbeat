@@ -393,7 +393,9 @@ def _handler(app: App):
         server_version = "offbeat"
 
         def log_message(self, format: str, *args) -> None:
-            log.debug("HTTP %s " + format, self.address_string(), *args)
+            if log.isEnabledFor(logging.DEBUG):
+                msg = format % args if args else format
+                log.debug("HTTP %s %s", self.address_string(), msg)
 
         def _security_headers(self) -> None:
             self.send_header("X-Content-Type-Options", "nosniff")

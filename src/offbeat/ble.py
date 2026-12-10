@@ -111,7 +111,6 @@ class StrapLink:
                     raise
                 if loop.time() > deadline or not self.client.is_connected:
                     log.warning("BLE pairing timed out or disconnected on %s", uuid)
-                    await self.__aexit__()
                     raise StrapNotPaired(
                         "The strap only shares data with a paired device, and this Mac isn't paired with it.\n"
                         "  - If macOS showed a pairing request, accept it and run the command again.\n"
@@ -133,8 +132,8 @@ class StrapLink:
         if client and client.is_connected:
             log.debug("BLE disconnecting from %s", self.name)
             try:
-                await client.disconnect()
-            except Exception as e:
+                await asyncio.wait_for(client.disconnect(), timeout=5.0)
+            except (Exception, asyncio.TimeoutError) as e:
                 log.warning("BLE disconnect error for %s: %s", self.name, e)
 
     def _on_notify(self, uuid: str, data: bytes) -> None:

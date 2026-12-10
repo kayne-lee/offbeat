@@ -1,8 +1,23 @@
 import json
 import logging
 
+import pytest
+
 from offbeat.cli import main
 from offbeat.log import configure_logging, resolve_log_path
+
+
+@pytest.fixture(autouse=True)
+def _reset_offbeat_logger():
+    yield
+    logger = logging.getLogger("offbeat")
+    for h in list(logger.handlers):
+        logger.removeHandler(h)
+        try:
+            h.close()
+        except Exception:
+            pass
+    logger.setLevel(logging.NOTSET)
 
 
 def test_configure_logging_writes_to_rotating_file(tmp_path, monkeypatch):
