@@ -6,6 +6,7 @@ import { Header } from "./components/Header";
 import { Hero } from "./components/Hero";
 import { LifeHub } from "./components/LifeHub";
 import { Nights, type ZoneFilter } from "./components/Nights";
+import { PulseLoader } from "./components/PulseLoader";
 import { Setup } from "./components/Setup";
 import { Strap } from "./components/Strap";
 import { Today } from "./components/Today";
@@ -173,7 +174,7 @@ export function App() {
                 recoveryModel={recoveryModel} onStep={step} reloadKey={reloadKey} />
             </>
           ) : (
-            <div className="hero-copy"><h1>&nbsp;</h1></div>
+            <div className="hero-copy"><PulseLoader label="Loading your data..." /></div>
           )}
         </section>
         {summary && (

@@ -3,6 +3,7 @@ import { api, type LifeOverview, type PeriodReport, type StressPoint, type UserP
 import { IS_STATIC_DEMO } from "../staticDemo";
 import { fmtH } from "../format";
 import { useReveal } from "../hooks";
+import { PulseLoader } from "./PulseLoader";
 import { Window } from "./Window";
 
 type Tab = "coach" | "longevity" | "activity" | "journal" | "reports" | "profile";
@@ -322,7 +323,7 @@ export function LifeHub({
         >
           <div className="window-body">
             {error && <p className="life-empty">{error}</p>}
-            {!life && !error && <p className="life-empty">Loading estimates…</p>}
+            {!life && !error && <PulseLoader label="Loading estimates..." />}
 
             {life && tab === "coach" && (
               <div className="life-grid">
