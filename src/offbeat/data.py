@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 from .jsonout import timestamp
-from .metrics import compute_days
+from .metrics import compute_days, day_minute_series
+from .sleep_stages import personal_priors_from_store
 from .store import Store
 
 BASELINE_DAYS = 14
@@ -25,7 +26,13 @@ QUERY_SECONDS = 10.0
 
 
 def connect_readonly(path: str | Path) -> sqlite3.Connection:
-    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=15.0)
+    try:
+        con.execute("PRAGMA busy_timeout=15000")
+    except BaseException:
+        con.close()
+        raise
+    return con
 
 
 def database_info(path: str | Path) -> dict:
@@ -60,11 +67,8 @@ def days(db: str | Path, count: int, today: dt.date | None = None) -> list[dict]
     """Daily metrics, oldest first. Empty when there is no database yet."""
     if not Path(db).is_file():
         return []
-    store = Store(db)
-    try:
+    with Store(db, readonly=True) as store:
         return [d.row() for d in compute_days(store, count, today=today)]
-    finally:
-        store.close()
 
 
 def records(db: str | Path, kind: str, start: str | None = None, end: str | None = None, limit: int = 50) -> dict:
@@ -76,11 +80,8 @@ def records(db: str | Path, kind: str, start: str | None = None, end: str | None
             dt.date.fromisoformat(value)
     rows: list[dict] = []
     if Path(db).is_file():
-        store = Store(db)
-        try:
+        with Store(db, readonly=True) as store:
             rows = store.whoop_rows(kind)
-        finally:
-            store.close()
     column = RECORD_DATE[kind]
     rows = sorted((r for r in rows
                    if (not start or (r.get(column) or "")[:10] >= start)
@@ -92,8 +93,6 @@ def records(db: str | Path, kind: str, start: str | None = None, end: str | None
 def day_detail(db: str | Path, date: str, step_minutes: int = 1) -> dict:
     """One day: its metrics, the average of the days before it, heart rate through the night and day, and the
     workouts and journal answers around it from an imported export."""
-    from .web.server import App  # the dashboard's per-minute heart rate, so both show the same thing
-
     day = dt.date.fromisoformat(date)
     rows = days(db, BASELINE_DAYS + 1, today=day)
     previous = [r for r in rows[:-1] if r["source"]]
@@ -102,7 +101,15 @@ def day_detail(db: str | Path, date: str, step_minutes: int = 1) -> dict:
         values = [r[key] for r in previous if r[key] is not None]
         baseline[key] = round(statistics.mean(values), 2) if values else None
 
-    minutes = App(str(db), False).day(date)["minutes"] if Path(db).is_file() else []
+    minutes: list[dict] = []
+    if Path(db).is_file():
+        tz = dt.datetime.now().astimezone().tzinfo
+        start = int(dt.datetime.combine(day - dt.timedelta(days=1), dt.time(20), tz).timestamp())
+        end = int(dt.datetime.combine(day + dt.timedelta(days=1), dt.time(0), tz).timestamp())
+        with Store(db, readonly=True) as store:
+            samples = store.samples(start, end)
+            priors = personal_priors_from_store(store)
+        minutes = day_minute_series(samples, day, tz, personal_priors=priors)
     step = max(1, step_minutes)
     series = []
     buckets: dict[int, list[dict]] = {}

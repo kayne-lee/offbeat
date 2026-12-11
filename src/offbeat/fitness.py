@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import sqlite3
 import statistics
 import time
 from dataclasses import dataclass
@@ -33,15 +34,6 @@ from .profile import UserProfile
 from .store import Sample, Store
 
 DISCLAIMER = "Estimate from wearable heart rate and profile data, not a clinical test or medical advice."
-
-WORKOUT_LABELS_SQL = """
-CREATE TABLE IF NOT EXISTS workout_labels (
-    workout_id  TEXT PRIMARY KEY,
-    label       TEXT NOT NULL,
-    notes       TEXT,
-    updated_at  REAL NOT NULL
-)
-"""
 
 # 5-zone bounds as fractions of HR reserve (Karvonen) or HRmax.
 ZONE_SPECS = (
@@ -452,18 +444,26 @@ def strain_target(recovery: float | None, current_strain: float | None = None) -
 
 # --- Workout auto-detection & manual labels ---------------------------------------------------------------------
 
-def ensure_workout_labels_table(store: Store) -> None:
-    store.db.executescript(WORKOUT_LABELS_SQL)
+def workout_labels_stamp(store: Store) -> tuple[int, float | None]:
+    try:
+        return store.db.execute("SELECT COUNT(*), MAX(updated_at) FROM workout_labels").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return (0, None)
+        raise
 
 
 def load_workout_labels(store: Store) -> dict[str, dict]:
-    ensure_workout_labels_table(store)
-    rows = store.db.execute("SELECT workout_id, label, notes FROM workout_labels").fetchall()
+    try:
+        rows = store.db.execute("SELECT workout_id, label, notes FROM workout_labels").fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return {}
+        raise
     return {wid: {"label": label, "notes": notes} for wid, label, notes in rows}
 
 
 def save_workout_label(store: Store, workout_id: str, label: str, notes: str | None = None) -> dict:
-    ensure_workout_labels_table(store)
     clean_id = workout_id.strip()
     clean_label = label.strip()
     if not clean_id or not clean_label:

@@ -52,14 +52,12 @@ async def _sync(args) -> int:
         if not args.json:
             print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
 
-    store = Store(args.db)
-    try:
-        result = await strap.sync_history(store, args.max_minutes * 60, args.scan_timeout, args.pairing_timeout,
-                                          on_connect, progress)
-    except strap.error_types() as e:
-        return _fail(args, *strap.describe_error(e))
-    finally:
-        store.close()
+    with Store(args.db) as store:
+        try:
+            result = await strap.sync_history(store, args.max_minutes * 60, args.scan_timeout, args.pairing_timeout,
+                                              on_connect, progress)
+        except strap.error_types() as e:
+            return _fail(args, *strap.describe_error(e))
     if args.json:
         emit(document("sync", **{**result, "newest_record": timestamp(result["newest_record"])}))
     else:
@@ -89,10 +87,11 @@ async def _status(args) -> int:
             print(f"unsynced: ~{found['unsynced_hours']:.1f} hours of data on the strap")
         if found["memory_days"]:
             print(f"strap memory: ~{found['memory_days']} days")
-    store = Store(args.db)
-    last = store.last_sync()
-    rng = store.time_range()
-    print(f"database: {store.path}")
+    with Store(args.db) as store:
+        last = store.last_sync()
+        rng = store.time_range()
+        db_path = store.path
+    print(f"database: {db_path}")
     print(f"last sync: {_fmt_time(last[0]) if last else 'never'}")
     if rng:
         print(f"data: {_fmt_time(rng[0])} .. {_fmt_time(rng[1])}")
@@ -120,13 +119,13 @@ def _report(args) -> int:
     if getattr(args, "period", None):
         from .life_cli import cmd_period_report
         return cmd_period_report(args)
-    store = Store(args.db)
-    if args.json:
-        days = compute_days(store, args.days)
-        emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
-        return 0
-    history = compute_days(store, args.days, lead=WINDOW_DAYS)
-    days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
+    with Store(args.db) as store:
+        if args.json:
+            days = compute_days(store, args.days)
+            emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
+            return 0
+        history = compute_days(store, args.days, lead=WINDOW_DAYS)
+        days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
@@ -146,15 +145,13 @@ def _report(args) -> int:
 def _import(args) -> int:
     from .whoop_export import ExportError, import_export
 
-    store = Store(args.db)
-    try:
-        result = import_export(store, args.path)
-    except ExportError as e:
-        return _fail(args, "bad_export", str(e))
-    except OSError as e:
-        return _fail(args, "os_error", f"couldn't read the export: {e}")
-    finally:
-        store.close()
+    with Store(args.db) as store:
+        try:
+            result = import_export(store, args.path)
+        except ExportError as e:
+            return _fail(args, "bad_export", str(e))
+        except OSError as e:
+            return _fail(args, "os_error", f"couldn't read the export: {e}")
     c = result.counts
     if args.json:
         counts = {k: c.get(k, 0) for k in ("cycles", "sleeps", "workouts", "journal")}
@@ -167,15 +164,15 @@ def _import(args) -> int:
 
 
 def _export(args) -> int:
-    store = Store(args.db)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    days = compute_days(store, args.days)
-    with open(out / "daily.csv", "w", newline="") as f:
-        write_daily_csv(f, days)
-    start = int(time.time()) - args.days * 86400
-    with open(out / "seconds.csv", "w", newline="") as f:
-        write_seconds_csv(f, store, start, int(time.time()) + 86400)
+    with Store(args.db) as store:
+        days = compute_days(store, args.days)
+        with open(out / "daily.csv", "w", newline="") as f:
+            write_daily_csv(f, days)
+        start = int(time.time()) - args.days * 86400
+        with open(out / "seconds.csv", "w", newline="") as f:
+            write_seconds_csv(f, store, start, int(time.time()) + 86400)
     print(f"wrote {out / 'daily.csv'} and {out / 'seconds.csv'}")
     return 0
 
@@ -183,8 +180,8 @@ def _export(args) -> int:
 def _summarize(args) -> int:
     from .summarize import summarize
 
-    store = Store(args.db)
-    days = compute_days(store, args.days)
+    with Store(args.db) as store:
+        days = compute_days(store, args.days)
     print(summarize(days, model=args.model))
     return 0
 
@@ -204,12 +201,9 @@ def _web(args) -> int:
 def _calibrate(args) -> int:
     from .personal_recovery import calibrate, format_report
 
-    store = Store(args.db)
-    try:
+    with Store(args.db) as store:
         model = calibrate(store)
         db_path = str(store.path)
-    finally:
-        store.close()
     if args.json:
         print(json.dumps(model.to_dict(), indent=2))
     else:

@@ -8,18 +8,11 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import sqlite3
 import time
 from dataclasses import asdict, dataclass
 
 from .store import Store
-
-PROFILE_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS user_profile (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    data        TEXT NOT NULL,
-    updated_at  REAL NOT NULL
-)
-"""
 
 VALID_SEXES = ("male", "female", "other")
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -176,13 +169,13 @@ def _opt_hhmm(v) -> str | None:
     return s
 
 
-def ensure_profile_table(store: Store) -> None:
-    store.db.executescript(PROFILE_TABLE_SQL)
-
-
 def load_profile(store: Store) -> UserProfile:
-    ensure_profile_table(store)
-    row = store.db.execute("SELECT data FROM user_profile WHERE id = 1").fetchone()
+    try:
+        row = store.db.execute("SELECT data FROM user_profile WHERE id = 1").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return UserProfile()
+        raise
     if not row:
         return UserProfile()
     try:
@@ -192,7 +185,6 @@ def load_profile(store: Store) -> UserProfile:
 
 
 def save_profile(store: Store, profile: UserProfile) -> UserProfile:
-    ensure_profile_table(store)
     # Re-validate via from_dict round-trip.
     clean = UserProfile.from_dict(asdict(profile))
     with store.db:
@@ -215,6 +207,10 @@ def update_profile(store: Store, patch: dict) -> UserProfile:
 
 
 def profile_stamp(store: Store) -> float | None:
-    ensure_profile_table(store)
-    row = store.db.execute("SELECT updated_at FROM user_profile WHERE id = 1").fetchone()
+    try:
+        row = store.db.execute("SELECT updated_at FROM user_profile WHERE id = 1").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return None
+        raise
     return row[0] if row else None

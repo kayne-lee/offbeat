@@ -14,6 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import math
+import sqlite3
 import statistics
 import time
 from dataclasses import asdict, dataclass
@@ -22,26 +23,6 @@ from typing import Any
 from .metrics import day_strain
 from .profile import UserProfile
 from .store import Sample, Store
-
-ACTIVITY_SCHEMA = """
-CREATE TABLE IF NOT EXISTS activity_feedback (
-    workout_id  TEXT PRIMARY KEY,
-    status      TEXT NOT NULL,          -- confirmed | dismissed | merged
-    label       TEXT,
-    notes       TEXT,
-    start_ts    INTEGER,
-    end_ts      INTEGER,
-    dow         INTEGER,                -- 0=Mon .. 6=Sun
-    hour        REAL,                   -- local hour of day (0..24)
-    features    TEXT,                   -- JSON of ActivityFeatures for personal templates
-    merged_into TEXT,                   -- target workout_id when status='merged'
-    updated_at  REAL NOT NULL
-);
-"""
-
-
-def _ensure_table(store: Store) -> None:
-    store.db.executescript(ACTIVITY_SCHEMA)
 
 
 # --- 28-sport catalog & zero-shot 1 Hz feature archetypes -------------------------------------------------------
@@ -402,7 +383,6 @@ class PersonalSportModel:
 
     @classmethod
     def from_store(cls, store: Store) -> "PersonalSportModel":
-        _ensure_table(store)
         buckets: dict[str, list[dict[str, Any]]] = {}
 
         # 1. Seed from imported WHOOP workouts.csv
@@ -426,9 +406,15 @@ class PersonalSportModel:
             })
 
         # 2. Seed from confirmed / relabeled strap activities in SQLite (weighted 2x for richer sensor match)
-        rows = store.db.execute(
-            "SELECT label, dow, hour, features FROM activity_feedback WHERE status = 'confirmed' AND label IS NOT NULL"
-        ).fetchall()
+        try:
+            rows = store.db.execute(
+                "SELECT label, dow, hour, features FROM activity_feedback WHERE status = 'confirmed' AND label IS NOT NULL"
+            ).fetchall()
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e).lower():
+                rows = []
+            else:
+                raise
         for label, dow, hour, feat_json in rows:
             sport = (label or "").strip()
             if not sport:
@@ -642,13 +628,26 @@ def _explain(sport: str, feat: ActivityFeatures, personal: PersonalSportModel | 
 
 # --- SQLite persistence for confirm / relabel / merge / dismiss -------------------------------------------------
 
+def activity_feedback_stamp(store: Store) -> tuple[int, float | None]:
+    try:
+        return store.db.execute("SELECT COUNT(*), MAX(updated_at) FROM activity_feedback").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return (0, None)
+        raise
+
+
 def load_activity_feedback(store: Store) -> dict[str, dict[str, Any]]:
     """Return workout_id -> feedback row dict."""
-    _ensure_table(store)
-    rows = store.db.execute(
-        "SELECT workout_id, status, label, notes, start_ts, end_ts, dow, hour, features, merged_into, updated_at "
-        "FROM activity_feedback"
-    ).fetchall()
+    try:
+        rows = store.db.execute(
+            "SELECT workout_id, status, label, notes, start_ts, end_ts, dow, hour, features, merged_into, updated_at "
+            "FROM activity_feedback"
+        ).fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return {}
+        raise
     out: dict[str, dict[str, Any]] = {}
     for wid, status, label, notes, start_ts, end_ts, dow, hour, feat_json, merged_into, updated_at in rows:
         out[wid] = {
@@ -682,7 +681,6 @@ def save_activity_feedback(
     """Persist confirm, relabel, dismiss, or merge feedback for a detected activity."""
     if status not in ("confirmed", "dismissed", "merged"):
         raise ValueError("status must be 'confirmed', 'dismissed', or 'merged'")
-    _ensure_table(store)
     existing = load_activity_feedback(store).get(workout_id) or {}
     eff_label = label.strip() if label is not None else existing.get("label")
     eff_notes = notes.strip() if notes is not None else existing.get("notes")

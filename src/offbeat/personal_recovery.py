@@ -39,15 +39,6 @@ PRIOR_WEIGHTS: tuple[float, float, float, float] = (1.57883, 2.45494, 0.20044, -
 # log(hrv/base) ~ 0.04, (sleep-base)/10 ~ 1.5, rhr-base ~ 6.
 RIDGE_PENALTIES: tuple[float, float, float, float] = (0.1, 0.15, 0.5, 1.0)
 
-MODEL_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS recovery_model (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    active      INTEGER NOT NULL,
-    data        TEXT NOT NULL,
-    updated_at  REAL NOT NULL
-)
-"""
-
 
 def _sigmoid(z: float) -> float:
     if z >= 0:
@@ -487,7 +478,6 @@ def fit_from_days(
 
 def save_recovery_model(store: Store, model: PersonalRecoveryModel) -> None:
     with store.db:
-        store.db.execute(MODEL_TABLE_SQL)
         store.db.execute(
             "INSERT OR REPLACE INTO recovery_model (id, active, data, updated_at) VALUES (1, ?, ?, ?)",
             (int(model.active), json.dumps(model.to_dict()), model.fitted_at),
