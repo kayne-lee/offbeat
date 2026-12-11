@@ -1,6 +1,6 @@
 import type { StrapOp, SyncState } from "../api";
 import { IS_STATIC_DEMO } from "../staticDemo";
-import { ago, isNum } from "../format";
+import { ago, fmtDateTime, isNum } from "../format";
 import { busyNote } from "./Strap";
 import { Mark } from "./Window";
 
@@ -28,7 +28,7 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
     label = "Demo · sync off";
     tip = "Sync is off in demo mode";
   } else if (running) {
-    label = sync!.chunks ? `Syncing · ${sync!.chunks} chunks` : `${sync!.message ?? "Syncing"}…`;
+    label = sync!.newest ? `Syncing · up to ${fmtDateTime(sync!.newest)}` : `${sync!.message ?? "Syncing"}…`;
     tip = "Downloading history from the strap";
   } else if (sync?.error) {
     label = "Not synced · Retry";

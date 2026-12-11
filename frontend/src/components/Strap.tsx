@@ -48,10 +48,9 @@ export function SyncProgress({ sync, status }: { sync: SyncState; status: Status
           <div className="bar-fill" style={pct === null ? undefined : { width: `${pct}%` }} />
         </div>
       )}
-      {(sync.chunks > 0 || sync.records > 0) && (
+      {!!sync.newest && (
         <p className="mono muted small">
-          {sync.chunks.toLocaleString()} chunks · {sync.records.toLocaleString()} new records
-          {sync.newest ? ` · up to ${fmtDateTime(sync.newest)}` : ""}
+          Synced up to {fmtDateTime(sync.newest)} · {sync.records.toLocaleString()} new records
           {sync.running && pct !== null ? ` · ${fmtDuration(elapsed)}` : ""}
         </p>
       )}

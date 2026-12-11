@@ -50,7 +50,8 @@ async def _sync(args) -> int:
 
     def progress(chunks: int, records: int, newest: int | None) -> None:
         if not args.json:
-            print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
+            if newest:
+                print(f"\r  synced up to {_fmt_time(newest)} ({records} new records)", end="", flush=True)
 
     with Store(args.db) as store:
         try:
