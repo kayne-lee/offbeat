@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+import sqlite3
 import time
 
 from .fitness import normalized_rhr
@@ -27,17 +28,6 @@ DISCLAIMER = (
     "Observational regression on your own logged entries, showing correlation with 95% confidence intervals "
     "(not proof of causation and not medical advice)."
 )
-
-JOURNAL_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS journal_log (
-    date        TEXT NOT NULL,
-    behavior    TEXT NOT NULL,
-    value       INTEGER NOT NULL,
-    notes       TEXT,
-    updated_at  REAL NOT NULL,
-    PRIMARY KEY (date, behavior)
-)
-"""
 
 BUILTIN_BEHAVIORS: tuple[dict[str, str], ...] = (
     {"key": "alcohol", "label": "Alcohol"},
@@ -65,10 +55,6 @@ OUTCOMES = (
 )
 
 
-def ensure_journal_table(store: Store) -> None:
-    store.db.executescript(JOURNAL_TABLE_SQL)
-
-
 def normalize_behavior_key(raw: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "_", raw.strip().lower()).strip("_")
     if not s:
@@ -76,11 +62,19 @@ def normalize_behavior_key(raw: str) -> str:
     return s[:48]
 
 
+def journal_stamp(store: Store) -> tuple[int, float | None]:
+    try:
+        return store.db.execute("SELECT COUNT(*), MAX(updated_at) FROM journal_log").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return (0, None)
+        raise
+
+
 def log_entry(store: Store, date: str, behavior: str, value: bool, notes: str | None = None) -> dict:
     """Save or update one journal entry for ISO `date`."""
     dt.date.fromisoformat(date)  # validate ISO date
     key = normalize_behavior_key(behavior)
-    ensure_journal_table(store)
     clean_notes = (notes or "").strip() or None
     with store.db:
         store.db.execute(
@@ -99,7 +93,6 @@ def log_entry(store: Store, date: str, behavior: str, value: bool, notes: str | 
 
 def load_entries(store: Store, start_date: str | None = None, end_date: str | None = None) -> list[dict]:
     """Load local journal entries merged with imported WHOOP journal rows (local overrides imported)."""
-    ensure_journal_table(store)
     by_pair: dict[tuple[str, str], dict] = {}
 
     # 1. Imported WHOOP journal rows first (so local edits take precedence).
@@ -136,7 +129,14 @@ def load_entries(store: Store, start_date: str | None = None, end_date: str | No
     if clauses:
         q += " WHERE " + " AND ".join(clauses)
     q += " ORDER BY date, behavior"
-    for date, behavior, val, notes in store.db.execute(q, params).fetchall():
+    try:
+        local_rows = store.db.execute(q, params).fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            local_rows = []
+        else:
+            raise
+    for date, behavior, val, notes in local_rows:
         by_pair[(date, behavior)] = {
             "date": date,
             "behavior": behavior,

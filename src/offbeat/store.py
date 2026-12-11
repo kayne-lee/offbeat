@@ -65,6 +65,55 @@ CREATE TABLE IF NOT EXISTS syncs (
     records    INTEGER NOT NULL,
     complete   INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS user_profile (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    data        TEXT NOT NULL,
+    updated_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS journal_log (
+    date        TEXT NOT NULL,
+    behavior    TEXT NOT NULL,
+    value       INTEGER NOT NULL,
+    notes       TEXT,
+    updated_at  REAL NOT NULL,
+    PRIMARY KEY (date, behavior)
+);
+
+CREATE TABLE IF NOT EXISTS workout_labels (
+    workout_id  TEXT PRIMARY KEY,
+    label       TEXT NOT NULL,
+    notes       TEXT,
+    updated_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cycle_logs (
+    start_date  TEXT PRIMARY KEY,
+    notes       TEXT,
+    created_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS recovery_model (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    active      INTEGER NOT NULL,
+    data        TEXT NOT NULL,
+    updated_at  REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS activity_feedback (
+    workout_id  TEXT PRIMARY KEY,
+    status      TEXT NOT NULL,
+    label       TEXT,
+    notes       TEXT,
+    start_ts    INTEGER,
+    end_ts      INTEGER,
+    dow         INTEGER,
+    hour        REAL,
+    features    TEXT,
+    merged_into TEXT,
+    updated_at  REAL NOT NULL
+);
 """
 
 
@@ -86,13 +135,22 @@ class Sample:
     cadence_raw: int | None = None
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _INIT_LOCK = threading.Lock()
 
 
 class Store:
-    def __init__(self, path: str | os.PathLike = DEFAULT_DB) -> None:
+    def __init__(self, path: str | os.PathLike = DEFAULT_DB, *, readonly: bool = False) -> None:
         self.path = Path(path)
+        self.readonly = readonly
+        if readonly:
+            self.db = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=15.0)
+            try:
+                self.db.execute("PRAGMA busy_timeout=15000")
+            except BaseException:
+                self.db.close()
+                raise
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, timeout=15.0)
         try:

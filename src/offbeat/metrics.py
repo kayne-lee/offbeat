@@ -384,3 +384,36 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             out.append(day)
         d += dt.timedelta(days=1)
     return out
+
+
+def day_minute_series(
+    samples: list[Sample],
+    day: dt.date,
+    tz=None,
+    *,
+    personal_priors=None,
+) -> list[dict]:
+    """Per-minute heart rate and sleep/wake state from 20:00 the previous evening through `day`."""
+    from .sleep_stages import stage_night
+
+    tz = tz or dt.datetime.now().astimezone().tzinfo
+    asleep_minutes: set[int] = set()
+    found = main_sleep_samples(samples, day, tz)
+    if found is not None:
+        _, _, sleep_win = found
+        st = stage_night(sleep_win, personal_priors=personal_priors)
+        if st is not None:
+            for ep in st.epochs:
+                if ep.stage != "wake":
+                    asleep_minutes.add((ep.t // 60) * 60)
+    buckets: dict[int, list[Sample]] = {}
+    for s in samples:
+        buckets.setdefault(s.t // 60 * 60, []).append(s)
+    minutes = []
+    for t in sorted(buckets):
+        group = buckets[t]
+        hrs = [s.hr for s in group if s.hr]
+        sleep = (t in asleep_minutes) or (sum(1 for s in group if s.state == "SLEEP") > len(group) / 2)
+        minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
+                        "state": "SLEEP" if sleep else "WAKE"})
+    return minutes

@@ -5,6 +5,7 @@ Reuses `baselines.py` ("your normal") and `personal_recovery.py` without reimple
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 import statistics
 import time
 
@@ -28,14 +29,6 @@ from .profile import UserProfile, load_profile
 from .sleep_coach import sleep_coach, sleep_consistency_score, strap_respiratory_rates
 from .store import Store
 from .stress import compute_day_stress
-
-CYCLE_TABLE_SQL = """
-CREATE TABLE IF NOT EXISTS cycle_logs (
-    start_date  TEXT PRIMARY KEY,
-    notes       TEXT,
-    created_at  REAL NOT NULL
-)
-"""
 
 HEALTH_MONITOR_KEYS = ("resting_hr", "hrv_ms", "skin_temp_c", "spo2_pct", "respiratory_rate")
 
@@ -293,13 +286,17 @@ def period_report(
 
 # --- Cycle Insights (Item 14, opt-in) ---------------------------------------------------------------------------
 
-def ensure_cycle_table(store: Store) -> None:
-    store.db.executescript(CYCLE_TABLE_SQL)
+def cycle_logs_stamp(store: Store) -> tuple[int, float | None]:
+    try:
+        return store.db.execute("SELECT COUNT(*), MAX(created_at) FROM cycle_logs").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return (0, None)
+        raise
 
 
 def log_period_start(store: Store, start_date: str, notes: str | None = None) -> dict:
     dt.date.fromisoformat(start_date)
-    ensure_cycle_table(store)
     clean_notes = (notes or "").strip() or None
     with store.db:
         store.db.execute(
@@ -310,8 +307,12 @@ def log_period_start(store: Store, start_date: str, notes: str | None = None) ->
 
 
 def load_period_starts(store: Store) -> list[dict]:
-    ensure_cycle_table(store)
-    rows = store.db.execute("SELECT start_date, notes FROM cycle_logs ORDER BY start_date").fetchall()
+    try:
+        rows = store.db.execute("SELECT start_date, notes FROM cycle_logs ORDER BY start_date").fetchall()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e).lower():
+            return []
+        raise
     return [{"start_date": s, "notes": n} for s, n in rows]
 
 

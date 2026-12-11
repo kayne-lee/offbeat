@@ -18,15 +18,22 @@ from .. import __version__
 from ..activities import (
     PersonalSportModel,
     SPORT_CATALOG,
+    activity_feedback_stamp,
     load_activity_feedback,
     merge_activities,
     save_activity_feedback,
 )
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
-from ..fitness import detect_workouts, load_workout_labels, normalized_rhr, save_workout_label
-from ..journal import compute_journal_impacts, load_entries, log_entry
-from ..life import build_life_overview, log_period_start
-from ..metrics import compute_days, main_sleep_samples
+from ..fitness import (
+    detect_workouts,
+    load_workout_labels,
+    normalized_rhr,
+    save_workout_label,
+    workout_labels_stamp,
+)
+from ..journal import compute_journal_impacts, journal_stamp, load_entries, log_entry
+from ..life import build_life_overview, cycle_logs_stamp, log_period_start
+from ..metrics import compute_days, day_minute_series, main_sleep_samples
 from ..personal_recovery import load_recovery_model, recovery_model_stamp
 from ..profile import load_profile, profile_stamp, update_profile
 from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
@@ -69,6 +76,12 @@ class App:
     def _invalidate_life_cache(self) -> None:
         with self._cache_lock:
             self._life_cache.clear()
+
+    def _invalidate_all_caches(self) -> None:
+        with self._cache_lock:
+            self._cache.clear()
+            self._life_cache.clear()
+            self._normals = None
 
     def normals(self, n: int) -> dict:
         n = max(1, min(MAX_DAYS, n))
@@ -170,25 +183,7 @@ class App:
                 )
         finally:
             store.close()
-        asleep_minutes: set[int] = set()
-        found = main_sleep_samples(samples, d, tz)
-        if found is not None:
-            _, _, sleep_win = found
-            st = stage_night(sleep_win, personal_priors=priors)
-            if st is not None:
-                for ep in st.epochs:
-                    if ep.stage != "wake":
-                        asleep_minutes.add((ep.t // 60) * 60)
-        buckets: dict[int, list] = {}
-        for s in samples:
-            buckets.setdefault(s.t // 60 * 60, []).append(s)
-        minutes = []
-        for t in sorted(buckets):
-            group = buckets[t]
-            hrs = [s.hr for s in group if s.hr]
-            sleep = (t in asleep_minutes) or (sum(1 for s in group if s.state == "SLEEP") > len(group) / 2)
-            minutes.append({"t": t, "hr": round(statistics.mean(hrs)) if hrs else None,
-                            "state": "SLEEP" if sleep else "WAKE"})
+        minutes = day_minute_series(samples, d, tz, personal_priors=priors)
         return {"date": date, "minutes": minutes, "activities": activities, "sport_catalog": list(SPORT_CATALOG)}
 
     def recovery_model(self) -> dict:
@@ -236,10 +231,7 @@ class App:
         store = Store(self.db)
         try:
             p = update_profile(store, patch)
-            with self._cache_lock:
-                self._cache.clear()
-                self._life_cache.clear()
-                self._normals = None
+            self._invalidate_all_caches()
             return {"demo": False, **p.to_dict()}
         finally:
             store.close()
@@ -256,10 +248,16 @@ class App:
                 n,
                 date,
                 wake_time,
+                dt.date.today(),
                 store.time_range(),
+                store.last_sync(),
                 store.whoop_import_stamp(),
                 profile_stamp(store),
                 recovery_model_stamp(store),
+                journal_stamp(store),
+                workout_labels_stamp(store),
+                activity_feedback_stamp(store),
+                cycle_logs_stamp(store),
             )
             with self._cache_lock:
                 hit = self._life_cache.get(key)
@@ -672,6 +670,8 @@ def _handler(app: App):
                 store = None if app.demo else Store(app.db)
                 try:
                     result = import_upload(path, store)
+                    if store is not None:
+                        app._invalidate_all_caches()
                 finally:
                     if store:
                         store.close()
