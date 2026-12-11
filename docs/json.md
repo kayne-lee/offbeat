@@ -7,12 +7,12 @@ to stderr. A mistake in the arguments themselves is reported by the usual usage 
 
 Current envelope `schema_version`: **1**. Within a version, keys may be added; they are not removed, renamed or retyped.
 
-## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`)
+## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`, `backup`, `schedule`)
 
 | Key | Type | |
 |---|---|---|
 | `schema_version` | int | |
-| `command` | string | `doctor`, `status`, `sync`, `report` or `import` |
+| `command` | string | `doctor`, `status`, `sync`, `report`, `import`, `backup`, or `schedule` |
 | `ok` | bool | |
 | `error` | `null` or `{"code", "message"}` | `message` is one line saying what to do |
 
@@ -64,6 +64,8 @@ Messages are for reading, not parsing. They contain counts, never health values.
 | `new_records` | int | per-second records not seen before |
 | `seconds` | number or null | |
 | `newest_record` | timestamp or null | |
+| `skipped` | string (optional) | `"already_running"` when `--skip-if-locked` skips an overlapping sync |
+| `backup` | object (optional) | present when `--backup-dir` is passed (backup result, `{"skipped": "no_new_records"}`, or `{"error": ...}`) |
 
 ## `report`
 

@@ -2,8 +2,8 @@
 
 Uses SQLite's online backup API (`sqlite3.Connection.backup`) so snapshots are consistent even while
 `offbeat web` or another reader is open against a WAL-mode database. Snapshots are written to a
-temporary sibling file, integrity-checked with `PRAGMA quick_check`, restricted to mode 0600, and
-atomically moved into place.
+mode-0600 temporary sibling file, integrity-checked with `PRAGMA quick_check`, and atomically moved
+into place.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ log = logging.getLogger(__name__)
 
 DEFAULT_KEEP = 7
 DEFAULT_PREFIX = "offbeat"
-_SNAPSHOT_TS_RE = re.compile(r"-\d{8}-\d{6}(?:-\d+)?\.db$")
 
 
 class BackupError(RuntimeError):
@@ -46,11 +45,17 @@ class BackupResult:
         }
 
 
-def _is_snapshot_file(path: Path, prefix: str) -> bool:
-    name = path.name
-    if not name.startswith(prefix + "-") or name.startswith("."):
-        return False
-    return bool(_SNAPSHOT_TS_RE.search(name)) and path.is_file()
+def _snapshot_regex(prefix: str) -> re.Pattern[str]:
+    return re.compile(rf"^{re.escape(prefix)}-(\d{{8}}-\d{{6}})(?:-(\d+))?\.db$")
+
+
+def _parse_snapshot_key(path: Path, pattern: re.Pattern[str]) -> tuple[str, int] | None:
+    if path.name.startswith(".") or not path.is_file():
+        return None
+    m = pattern.match(path.name)
+    if not m:
+        return None
+    return (m.group(1), int(m.group(2)) if m.group(2) is not None else 0)
 
 
 def list_snapshots(out_dir: Path | str, *, prefix: str = DEFAULT_PREFIX) -> list[Path]:
@@ -58,16 +63,28 @@ def list_snapshots(out_dir: Path | str, *, prefix: str = DEFAULT_PREFIX) -> list
     directory = Path(out_dir).expanduser()
     if not directory.is_dir():
         return []
-    snaps = [p for p in directory.iterdir() if _is_snapshot_file(p, prefix)]
-    snaps.sort(key=lambda p: (p.name, p.stat().st_mtime), reverse=True)
-    return snaps
+    pattern = _snapshot_regex(prefix)
+    matched: list[tuple[tuple[str, int], Path]] = []
+    for p in directory.iterdir():
+        key = _parse_snapshot_key(p, pattern)
+        if key is not None:
+            matched.append((key, p))
+    matched.sort(key=lambda item: item[0], reverse=True)
+    return [p for _, p in matched]
 
 
-def rotate_snapshots(out_dir: Path | str, *, keep: int, prefix: str = DEFAULT_PREFIX) -> list[Path]:
+def rotate_snapshots(
+    out_dir: Path | str,
+    *,
+    keep: int,
+    prefix: str = DEFAULT_PREFIX,
+    exclude: set[Path] | None = None,
+) -> list[Path]:
     """Keep the newest `keep` snapshots in `out_dir` and delete older ones."""
     if keep < 1:
         raise ValueError("keep must be >= 1")
-    snaps = list_snapshots(out_dir, prefix=prefix)
+    excluded = {p.resolve() for p in exclude} if exclude else set()
+    snaps = [p for p in list_snapshots(out_dir, prefix=prefix) if p.resolve() not in excluded]
     to_remove = snaps[keep:]
     pruned: list[Path] = []
     for old in to_remove:
@@ -108,6 +125,13 @@ def _cleanup_temp(tmp_path: Path) -> None:
             pass
 
 
+def _create_private_file(path: Path) -> None:
+    """Pre-create `path` with mode 0600 before SQLite writes health data into it."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    fd = os.open(str(path), flags, 0o600)
+    os.close(fd)
+
+
 def backup_database(
     db_path: Path | str,
     out_dir: Path | str,
@@ -135,11 +159,11 @@ def backup_database(
     if keep is not None and keep < 0:
         raise ValueError("keep must be >= 0 (use 0 to keep all snapshots)")
 
+    src_resolved = src.resolve()
     dest_dir = Path(out_dir).expanduser()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    # Guard against backing up directly on top of the source file's exact path
-    ts = (now or dt.datetime.now().astimezone())
+    ts = now or dt.datetime.now().astimezone()
     stamp = ts.strftime("%Y%m%d-%H%M%S")
     dest = _unique_snapshot_path(dest_dir, prefix, stamp)
     tmp = dest_dir / f".{dest.name}.tmp.{os.getpid()}"
@@ -148,7 +172,9 @@ def backup_database(
     dst_conn: sqlite3.Connection | None = None
     integrity_ok = False
     try:
-        src_conn = sqlite3.connect(str(src), timeout=15.0)
+        _create_private_file(tmp)
+
+        src_conn = sqlite3.connect(str(src_resolved), timeout=15.0)
         src_conn.execute("PRAGMA busy_timeout=15000")
         src_conn.execute("PRAGMA query_only=ON")
 
@@ -171,7 +197,7 @@ def backup_database(
         try:
             os.chmod(tmp, 0o600)
         except OSError:
-            pass  # non-POSIX or filesystem without chmod support
+            pass
 
         os.replace(tmp, dest)
     except Exception as e:
@@ -192,9 +218,9 @@ def backup_database(
 
     pruned: list[Path] = []
     if keep is not None and keep > 0:
-        pruned = rotate_snapshots(dest_dir, keep=keep, prefix=prefix)
+        pruned = rotate_snapshots(dest_dir, keep=keep, prefix=prefix, exclude={src_resolved})
 
-    kept_count = len(list_snapshots(dest_dir, prefix=prefix))
+    kept_count = len([p for p in list_snapshots(dest_dir, prefix=prefix) if p.resolve() != src_resolved])
     size_bytes = dest.stat().st_size
     log.info("Created SQLite backup %s (%d bytes, kept=%d, pruned=%d)", dest.name, size_bytes, kept_count, len(pruned))
     return BackupResult(

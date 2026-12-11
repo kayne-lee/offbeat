@@ -37,6 +37,8 @@ def _fail(args, code: str, message: str) -> int:
                 extra["database"] = database_info(args.db)
             except sqlite3.Error:
                 pass  # an unreadable database is then the error itself
+        elif args.cmd == "schedule":
+            extra["action"] = getattr(args, "action", None)
         emit(document(args.cmd, (code, message), **extra))
     else:
         print(f"offbeat: {message}", file=sys.stderr)
@@ -232,7 +234,11 @@ def _summarize(args) -> int:
 
 
 def _web(args) -> int:
+    from .schedule import rotate_log_file
     from .web import serve
+
+    if getattr(args, "rotate_log", None):
+        rotate_log_file(args.rotate_log)
 
     try:
         serve(args.db, host=args.host, port=args.port, demo_mode=args.demo, open_browser=not args.no_open)
@@ -471,6 +477,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1", help="interface to listen on (default: this Mac only)")
     p.add_argument("--demo", action="store_true", help="show made-up data, to preview before your first sync")
     p.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    p.add_argument("--rotate-log", default=None, help=argparse.SUPPRESS)
     p = sub.add_parser("calibrate", help="fit and validate a personal recovery model from your WHOOP export")
     p.add_argument("--json", action="store_true", help="print calibration metrics as JSON")
 

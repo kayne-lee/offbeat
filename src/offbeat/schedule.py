@@ -4,7 +4,7 @@ Manages:
 - `~/Library/LaunchAgents/com.offbeat.sync.plist` (periodic + post-wake `offbeat sync`)
 - Optional `~/Library/LaunchAgents/com.offbeat.web.plist` (persistent local `offbeat web --no-open`)
 - Advisory `fcntl.flock` sync lock so overlapping runs never collide on Bluetooth or SQLite
-- Bounded log rotation for launchd stdout/stderr log files
+- Copy-and-truncate log rotation safe for open `launchd` stdout/stderr file descriptors
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import logging
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -56,10 +57,11 @@ class SyncLockedError(RuntimeError):
 
 
 def lock_path_for_db(db_path: Path | str) -> Path:
-    """Return the advisory lock file path associated with `db_path`."""
+    """Return the advisory lock file path scoped to `db_path`."""
     if str(db_path) == ":memory:":
-        return Path.cwd() / ".offbeat-sync.lock"
-    return Path(db_path).expanduser().parent / ".offbeat-sync.lock"
+        return Path.cwd() / ".offbeat-memory.sync.lock"
+    resolved = Path(db_path).expanduser()
+    return resolved.parent / f".{resolved.name}.sync.lock"
 
 
 def _parse_lock_pid(path: Path) -> int | None:
@@ -97,6 +99,9 @@ class SyncLock:
             except BlockingIOError:
                 os.close(fd)
                 raise SyncLockedError(self.path, _parse_lock_pid(self.path))
+            except BaseException:
+                os.close(fd)
+                raise
         self._fd = fd
         payload = json.dumps({
             "pid": os.getpid(),
@@ -144,7 +149,7 @@ def read_lock_status(db_path: Path | str) -> dict:
     if fcntl is None:
         return {"locked": False, "pid": _parse_lock_pid(path), "path": str(path)}
     try:
-        fd = os.open(str(path), os.O_RDWR)
+        fd = os.open(str(path), os.O_RDONLY)
     except OSError:
         return {"locked": False, "pid": None, "path": str(path)}
     try:
@@ -165,8 +170,10 @@ def rotate_log_file(
     max_bytes: int = DEFAULT_LOG_MAX_BYTES,
     backup_count: int = DEFAULT_LOG_BACKUPS,
 ) -> bool:
-    """Rotate `path` to `.1`..`.<backup_count>` when it exceeds `max_bytes`.
+    """Copy-and-truncate `path` into `.1`..`.<backup_count>` when it exceeds `max_bytes`.
 
+    Uses copy+truncate (rather than renaming `path`) so any open `O_APPEND` file descriptor held by
+    `launchd` for StandardOutPath/StandardErrorPath keeps writing to `path` instead of `.1`.
     Returns True if rotation occurred. Safe if the file does not exist or cannot be rotated.
     """
     target = Path(path).expanduser()
@@ -175,15 +182,20 @@ def rotate_log_file(
     try:
         if not target.is_file() or target.stat().st_size < max_bytes:
             return False
-        for idx in range(backup_count, 0, -1):
-            src = target if idx == 1 else Path(f"{target}.{idx - 1}")
+        for idx in range(backup_count, 1, -1):
+            src = Path(f"{target}.{idx - 1}")
             dst = Path(f"{target}.{idx}")
             if src.exists():
                 if idx == backup_count and dst.exists():
                     dst.unlink()
                 os.replace(src, dst)
-        # Leave an empty fresh file so any open launchd descriptor or next run starts clean
-        target.touch(mode=0o600, exist_ok=True)
+        first_backup = Path(f"{target}.1")
+        shutil.copy2(target, first_backup)
+        try:
+            os.chmod(first_backup, 0o600)
+        except OSError:
+            pass
+        os.truncate(target, 0)
         return True
     except OSError as e:
         log.warning("Log rotation failed for %s: %s", target, e)
@@ -191,7 +203,15 @@ def rotate_log_file(
 
 
 def _build_env_path(executable: str) -> str:
-    parts = [str(Path(executable).resolve().parent), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+    exe_path = Path(executable)
+    parts = [
+        str(exe_path.parent),
+        str(exe_path.resolve().parent),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ]
     seen: set[str] = set()
     ordered: list[str] = []
     for p in parts:
@@ -203,6 +223,12 @@ def _build_env_path(executable: str) -> str:
 
 def _fmt_number(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _resolve_abs_path(value: Path | str, *, name: str) -> str:
+    if str(value) == ":memory:":
+        raise ValueError(f"{name} cannot be ':memory:' for a scheduled agent")
+    return str(Path(value).expanduser().resolve())
 
 
 def build_sync_plist(
@@ -224,8 +250,9 @@ def build_sync_plist(
         raise ValueError("backup_keep must be >= 0")
 
     exe = executable or sys.executable
-    resolved_db = str(Path(db_path).expanduser())
-    log_path = str(Path(log_dir).expanduser() / "sync.log")
+    resolved_db = _resolve_abs_path(db_path, name="db_path")
+    resolved_log_dir = Path(_resolve_abs_path(log_dir, name="log_dir"))
+    log_path = str(resolved_log_dir / "sync.log")
 
     args = [
         exe, "-m", "offbeat.cli",
@@ -236,7 +263,8 @@ def build_sync_plist(
         "--rotate-log", log_path,
     ]
     if backup_dir is not None:
-        args.extend(["--backup-dir", str(Path(backup_dir).expanduser()), "--backup-keep", str(backup_keep)])
+        resolved_backup = _resolve_abs_path(backup_dir, name="backup_dir")
+        args.extend(["--backup-dir", resolved_backup, "--backup-keep", str(backup_keep)])
 
     return {
         "Label": SYNC_LABEL,
@@ -267,8 +295,9 @@ def build_web_plist(
         raise ValueError("port must be between 1 and 65535")
 
     exe = executable or sys.executable
-    resolved_db = str(Path(db_path).expanduser())
-    log_path = str(Path(log_dir).expanduser() / "web.log")
+    resolved_db = _resolve_abs_path(db_path, name="db_path")
+    resolved_log_dir = Path(_resolve_abs_path(log_dir, name="log_dir"))
+    log_path = str(resolved_log_dir / "web.log")
 
     return {
         "Label": WEB_LABEL,
@@ -279,6 +308,7 @@ def build_web_plist(
             "--no-open",
             "--host", host,
             "--port", str(port),
+            "--rotate-log", log_path,
         ],
         "RunAtLoad": True,
         "KeepAlive": True,
@@ -351,31 +381,31 @@ def _summarize_plist(path: Path) -> dict | None:
         return None
     try:
         data = plistlib.loads(path.read_bytes())
+        argv = list(data.get("ProgramArguments") or [])
+        interval_s = data.get("StartInterval")
+        info: dict = {
+            "label": data.get("Label"),
+            "plist_path": str(path),
+            "db_path": _extract_arg_value(argv, "--db"),
+            "log_path": data.get("StandardOutPath"),
+            "run_at_load": bool(data.get("RunAtLoad")),
+        }
+        if interval_s is not None:
+            info["interval_minutes"] = round(interval_s / 60, 2) if interval_s % 60 else interval_s // 60
+        max_min = _extract_arg_value(argv, "--max-minutes")
+        if max_min is not None:
+            info["max_minutes"] = float(max_min) if "." in max_min else int(max_min)
+        backup_dir = _extract_arg_value(argv, "--backup-dir")
+        if backup_dir is not None:
+            info["backup_dir"] = backup_dir
+            keep = _extract_arg_value(argv, "--backup-keep")
+            info["backup_keep"] = int(keep) if keep is not None else DEFAULT_KEEP
+        port = _extract_arg_value(argv, "--port")
+        if port is not None:
+            info["port"] = int(port)
+        return info
     except Exception as e:
         return {"plist_path": str(path), "parse_error": str(e)}
-    argv = list(data.get("ProgramArguments") or [])
-    interval_s = data.get("StartInterval")
-    info: dict = {
-        "label": data.get("Label"),
-        "plist_path": str(path),
-        "db_path": _extract_arg_value(argv, "--db"),
-        "log_path": data.get("StandardOutPath"),
-        "run_at_load": bool(data.get("RunAtLoad")),
-    }
-    if interval_s is not None:
-        info["interval_minutes"] = round(interval_s / 60, 2) if interval_s % 60 else interval_s // 60
-    max_min = _extract_arg_value(argv, "--max-minutes")
-    if max_min is not None:
-        info["max_minutes"] = float(max_min) if "." in max_min else int(max_min)
-    backup_dir = _extract_arg_value(argv, "--backup-dir")
-    if backup_dir is not None:
-        info["backup_dir"] = backup_dir
-        keep = _extract_arg_value(argv, "--backup-keep")
-        info["backup_keep"] = int(keep) if keep is not None else DEFAULT_KEEP
-    port = _extract_arg_value(argv, "--port")
-    if port is not None:
-        info["port"] = int(port)
-    return info
 
 
 def install_schedule(
@@ -404,8 +434,8 @@ def install_schedule(
 
     agents_dir = Path(launch_agents_dir).expanduser()
     logs_dir = Path(log_dir).expanduser()
-    logs_dir.mkdir(parents=True, exist_ok=True)
 
+    # Validate and build all plists before creating directories or writing files
     sync_plist = build_sync_plist(
         db_path=db_path,
         interval_minutes=interval_minutes,
@@ -415,30 +445,46 @@ def install_schedule(
         backup_keep=backup_keep,
         executable=executable,
     )
-    sync_path = agents_dir / f"{SYNC_LABEL}.plist"
-    _write_plist_atomic(sync_path, sync_plist)
-
-    installed: list[tuple[str, Path]] = [(SYNC_LABEL, sync_path)]
-    web_path: Path | None = None
-    if with_web:
-        web_plist = build_web_plist(
+    web_plist = (
+        build_web_plist(
             db_path=db_path,
             host=web_host,
             port=web_port,
             log_dir=logs_dir,
             executable=executable,
         )
-        web_path = agents_dir / f"{WEB_LABEL}.plist"
+        if with_web
+        else None
+    )
+
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    sync_path = agents_dir / f"{SYNC_LABEL}.plist"
+    web_path = agents_dir / f"{WEB_LABEL}.plist"
+    domain = _domain_target(uid) if load else None
+
+    # Bootout existing agents using service-target syntax before overwriting plists
+    if domain is not None:
+        try:
+            _run_launchctl(["bootout", f"{domain}/{SYNC_LABEL}"], runner=runner)
+            if with_web or web_path.exists():
+                _run_launchctl(["bootout", f"{domain}/{WEB_LABEL}"], runner=runner)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise ScheduleError(f"launchctl failed while unloading existing agent: {e}") from e
+
+    _write_plist_atomic(sync_path, sync_plist)
+    installed: list[tuple[str, Path]] = [(SYNC_LABEL, sync_path)]
+
+    if web_plist is not None:
         _write_plist_atomic(web_path, web_plist)
         installed.append((WEB_LABEL, web_path))
+    elif web_path.exists():
+        # Declarative install: remove stale web agent when reinstalling without --with-web
+        web_path.unlink()
 
     loaded = False
-    if load:
-        domain = _domain_target(uid)
+    if domain is not None:
         for label, plist_path in installed:
-            # Bootout any previous version; ignore error if not currently loaded
             try:
-                _run_launchctl(["bootout", domain, str(plist_path)], runner=runner)
                 res = _run_launchctl(["bootstrap", domain, str(plist_path)], runner=runner)
             except (OSError, subprocess.SubprocessError) as e:
                 raise ScheduleError(f"launchctl could not load {label}: {e}") from e
@@ -447,12 +493,12 @@ def install_schedule(
                 raise ScheduleError(f"launchctl failed to load {label}: {detail}")
         loaded = True
 
-    log.info("Installed launchd schedule (sync=%s, web=%s, loaded=%s)", sync_path, web_path, loaded)
+    log.info("Installed launchd schedule (sync=%s, web=%s, loaded=%s)", sync_path, web_path if with_web else None, loaded)
     return {
         "installed": True,
         "loaded": loaded,
         "sync": _summarize_plist(sync_path),
-        "web": _summarize_plist(web_path) if web_path else None,
+        "web": _summarize_plist(web_path) if with_web else None,
     }
 
 
@@ -516,7 +562,7 @@ def uninstall_schedule(
         existed = plist_path.exists()
         if domain is not None:
             try:
-                _run_launchctl(["bootout", domain, str(plist_path)], runner=runner)
+                _run_launchctl(["bootout", f"{domain}/{label}"], runner=runner)
             except (OSError, subprocess.SubprocessError) as e:
                 raise ScheduleError(f"launchctl could not unload {label}: {e}") from e
         if existed:

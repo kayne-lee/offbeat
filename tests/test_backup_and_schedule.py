@@ -115,19 +115,49 @@ def test_backup_same_second_collision_and_keep_zero(tmp_path):
     out = tmp_path / "backups"
     ts = dt.datetime(2026, 4, 1, 12, 30, 0, tzinfo=dt.timezone.utc)
 
-    r1 = backup_database(db, out, keep=0, now=ts)
-    r2 = backup_database(db, out, keep=0, now=ts)
-    r3 = backup_database(db, out, keep=0, now=ts)
+    # Create 12 same-second snapshots to verify numeric suffix ordering (-10 > -2 > -1 > base)
+    results = [backup_database(db, out, keep=0, now=ts) for _ in range(12)]
+    assert results[0].path.name == "offbeat-20260401-123000.db"
+    assert results[1].path.name == "offbeat-20260401-123000-1.db"
+    assert results[10].path.name == "offbeat-20260401-123000-10.db"
+    assert results[11].path.name == "offbeat-20260401-123000-11.db"
 
-    assert len({r1.path, r2.path, r3.path}) == 3
-    assert r1.path.name == "offbeat-20260401-123000.db"
-    assert r2.path.name == "offbeat-20260401-123000-1.db"
-    assert r3.path.name == "offbeat-20260401-123000-2.db"
-    assert len(list_snapshots(out)) == 3
+    # Unrelated file that starts with prefix- and ends with a timestamp must not match
+    unrelated = out / "offbeat-other-20260401-123000.db"
+    unrelated.write_bytes(b"keep-me")
+
+    listed = list_snapshots(out)
+    assert [p.name for p in listed[:3]] == [
+        "offbeat-20260401-123000-11.db",
+        "offbeat-20260401-123000-10.db",
+        "offbeat-20260401-123000-9.db",
+    ]
+    assert listed[-1].name == "offbeat-20260401-123000.db"
 
     pruned = rotate_snapshots(out, keep=2)
-    assert len(pruned) == 1
-    assert len(list_snapshots(out)) == 2
+    assert len(pruned) == 10
+    assert [p.name for p in list_snapshots(out)] == [
+        "offbeat-20260401-123000-11.db",
+        "offbeat-20260401-123000-10.db",
+    ]
+    assert unrelated.read_bytes() == b"keep-me"
+
+
+def test_backup_in_source_dir_never_prunes_source_db(tmp_path):
+    # Restored snapshot named like a backup in the same directory as --out
+    src = synced_db(tmp_path)
+    restored = tmp_path / "offbeat-20260401-080000.db"
+    src.rename(restored)
+
+    t1 = dt.datetime(2026, 4, 2, 8, 0, 0, tzinfo=dt.timezone.utc)
+    t2 = dt.datetime(2026, 4, 3, 8, 0, 0, tzinfo=dt.timezone.utc)
+    r1 = backup_database(restored, tmp_path, keep=1, now=t1)
+    r2 = backup_database(restored, tmp_path, keep=1, now=t2)
+
+    assert restored.is_file()  # source DB is never deleted by rotation
+    assert not r1.path.exists()
+    assert r2.path.is_file()
+    assert r2.kept == 1
 
 
 def test_backup_errors_and_temp_cleanup(tmp_path):
@@ -235,16 +265,24 @@ def test_cli_sync_locked_fail_and_skip(tmp_path, capsys, monkeypatch):
         assert doc["ok"] is True and doc["skipped"] == "already_running"
 
 
-def test_rotate_log_file(tmp_path):
+def test_rotate_log_file_copy_truncates_open_fd(tmp_path):
     log_path = tmp_path / "sync.log"
     assert rotate_log_file(log_path, max_bytes=100, backup_count=2) is False
 
     log_path.write_bytes(b"a" * 50)
     assert rotate_log_file(log_path, max_bytes=100, backup_count=2) is False
 
+    # Keep an open O_APPEND handle (simulating launchd's StandardOutPath) across rotation
     log_path.write_bytes(b"1" * 120)
-    assert rotate_log_file(log_path, max_bytes=100, backup_count=2) is True
-    assert log_path.stat().st_size == 0
+    orig_inode = log_path.stat().st_ino
+    with open(log_path, "ab") as f:
+        assert rotate_log_file(log_path, max_bytes=100, backup_count=2) is True
+        assert log_path.stat().st_ino == orig_inode
+        assert log_path.stat().st_size == 0
+        assert Path(f"{log_path}.1").read_bytes() == b"1" * 120
+        f.write(b"after-rotate\n")
+        f.flush()
+    assert log_path.read_bytes() == b"after-rotate\n"
     assert Path(f"{log_path}.1").read_bytes() == b"1" * 120
 
     log_path.write_bytes(b"2" * 120)
@@ -286,12 +324,12 @@ def test_build_sync_and_web_plists_roundtrip(tmp_path):
     assert parsed["StandardOutPath"] == str(logs / "sync.log")
     assert parsed["StandardErrorPath"] == str(logs / "sync.log")
     argv = parsed["ProgramArguments"]
-    assert argv[:5] == ["/usr/local/bin/python3", "-m", "offbeat.cli", "--db", str(db)]
+    assert argv[:5] == ["/usr/local/bin/python3", "-m", "offbeat.cli", "--db", str(db.resolve())]
     assert "sync" in argv
     assert "--max-minutes" in argv and argv[argv.index("--max-minutes") + 1] == "10"
     assert "--skip-if-locked" in argv
     assert "--rotate-log" in argv
-    assert "--backup-dir" in argv and argv[argv.index("--backup-dir") + 1] == str(bdir)
+    assert "--backup-dir" in argv and argv[argv.index("--backup-dir") + 1] == str(bdir.resolve())
     assert "--backup-keep" in argv and argv[argv.index("--backup-keep") + 1] == "5"
 
     web_plist = build_web_plist(db_path=db, port=9000, log_dir=logs, executable="/usr/local/bin/python3")
@@ -300,7 +338,17 @@ def test_build_sync_and_web_plists_roundtrip(tmp_path):
     assert wparsed["KeepAlive"] is True
     assert wparsed["RunAtLoad"] is True
     assert "--no-open" in wparsed["ProgramArguments"]
+    assert "--rotate-log" in wparsed["ProgramArguments"]
     assert wparsed["ProgramArguments"][wparsed["ProgramArguments"].index("--port") + 1] == "9000"
+
+    # Relative paths resolve to absolute paths, and :memory: is rejected
+    rel_plist = build_sync_plist(db_path="rel.db", log_dir="rel_logs", backup_dir="rel_backups")
+    assert Path(rel_plist["ProgramArguments"][4]).is_absolute()
+    assert Path(rel_plist["StandardOutPath"]).is_absolute()
+    with pytest.raises(ValueError, match=":memory:"):
+        build_sync_plist(db_path=":memory:")
+    with pytest.raises(ValueError, match=":memory:"):
+        build_web_plist(db_path=":memory:")
 
 
 def test_schedule_install_status_uninstall_with_mock_launchctl(tmp_path):
@@ -351,10 +399,26 @@ def test_schedule_install_status_uninstall_with_mock_launchctl(tmp_path):
     )
     assert st["installed"] is True
     assert st["sync"]["interval_minutes"] == 45
-    assert st["sync"]["backup_dir"] == str(bdir)
+    assert st["sync"]["backup_dir"] == str(bdir.resolve())
     assert st["sync"]["runtime"] == {"loaded": True, "state": "waiting", "pid": 4242, "last_exit_code": 0}
     assert st["web"]["port"] == 8888
     assert st["lock"]["locked"] is False
+
+    # Reinstalling without --with-web removes stale com.offbeat.web.plist and boots it out
+    reinstall = install_schedule(
+        db_path=db,
+        interval_minutes=30,
+        with_web=False,
+        launch_agents_dir=agents_dir,
+        log_dir=log_dir,
+        load=True,
+        runner=fake_runner,
+        platform="darwin",
+        uid=501,
+    )
+    assert reinstall["web"] is None
+    assert not (agents_dir / f"{WEB_LABEL}.plist").exists()
+    assert ["launchctl", "bootout", f"gui/501/{WEB_LABEL}"] in calls
 
     un = uninstall_schedule(
         launch_agents_dir=agents_dir,
@@ -364,9 +428,24 @@ def test_schedule_install_status_uninstall_with_mock_launchctl(tmp_path):
         uid=501,
     )
     assert un["uninstalled"] is True
-    assert set(un["removed"]) == {SYNC_LABEL, WEB_LABEL}
+    assert un["removed"] == [SYNC_LABEL]
     assert not (agents_dir / f"{SYNC_LABEL}.plist").exists()
     assert not (agents_dir / f"{WEB_LABEL}.plist").exists()
+
+
+def test_schedule_validation_leaves_no_partial_files(tmp_path):
+    agents_dir = tmp_path / "LaunchAgents"
+    log_dir = tmp_path / "Logs"
+    with pytest.raises(ValueError, match="port"):
+        install_schedule(
+            db_path=tmp_path / "offbeat.db",
+            with_web=True,
+            web_port=99999,
+            launch_agents_dir=agents_dir,
+            log_dir=log_dir,
+            load=False,
+        )
+    assert not agents_dir.exists()
 
 
 def test_schedule_non_macos_and_bootstrap_error(tmp_path):
@@ -409,7 +488,14 @@ def test_schedule_non_macos_and_bootstrap_error(tmp_path):
         )
 
 
-def test_cli_schedule_no_load_lifecycle(tmp_path, capsys):
+def test_cli_schedule_no_load_lifecycle(tmp_path, capsys, monkeypatch):
+    from offbeat import schedule as sched_mod
+
+    monkeypatch.setattr(
+        sched_mod.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="not loaded"),
+    )
     agents_dir = tmp_path / "LaunchAgents"
     log_dir = tmp_path / "Logs"
     db = tmp_path / "offbeat.db"
@@ -437,3 +523,12 @@ def test_cli_schedule_no_load_lifecycle(tmp_path, capsys):
     assert code == 0
     doc = json.loads(capsys.readouterr().out)
     assert doc["ok"] is True and set(doc["removed"]) == {SYNC_LABEL, WEB_LABEL}
+
+    # Validation error in --json preserves action
+    code = main([
+        "--db", str(db), "schedule", "install", "--interval", "0",
+        "--launch-agents-dir", str(agents_dir), "--no-load", "--json",
+    ])
+    assert code == 2
+    err = json.loads(capsys.readouterr().out)
+    assert err["ok"] is False and err["action"] == "install" and err["error"]["code"] == "schedule_error"
