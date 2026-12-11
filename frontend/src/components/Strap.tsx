@@ -76,7 +76,7 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
       ? { cls: "is-ok", text: `Reached ${ago(status.checked_at)}` }
       : status?.error
         ? { cls: "is-error", text: "Couldn't connect" }
-        : { cls: "", text: "Not checked yet" };
+        : { cls: "", text: "Not connected yet" };
   // Sync and the check disable each other's buttons and show their own progress; only live needs a note.
   const busyMsg = busy === "live" ? busyNote(busy, "status") : null;
   const lastSync = info?.last_sync ?? null;
@@ -111,21 +111,27 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
             sub={info?.imported_days ? `${info.imported_days.toLocaleString()} imported days` : undefined} />
         </dl>
         <div className="actions">
-          <button type="button" className="btn btn-ghost" onClick={onCheck} disabled={checking || !!sync?.running || !!busyMsg}>
-            {checking ? "Checking…" : "Check strap"}
-          </button>
-          <button type="button" className="btn btn-dark" onClick={onSync} disabled={demo || !!sync?.running || checking || !!busyMsg}>
-            {sync?.running ? "Syncing…" : freshSync ? "Sync again" : "Sync now"}
-          </button>
+          {/* One button: a sync also reads battery, firmware and unsynced hours. Demo mode can't sync, so it checks. */}
+          {demo ? (
+            <button type="button" className="btn btn-dark" onClick={onCheck} disabled={checking || !!busyMsg}>
+              {checking ? "Checking…" : "Check strap"}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-dark" onClick={onSync} disabled={!!sync?.running || checking || !!busyMsg}>
+              {sync?.running ? "Syncing…" : freshSync ? "Sync again" : "Sync now"}
+            </button>
+          )}
         </div>
-        {busyMsg && <p className="muted small">{busyMsg} Stop it to check or sync.</p>}
+        {busyMsg && <p className="muted small">{busyMsg} Stop it to sync.</p>}
         {demo && <p className="muted small">Demo mode: the strap check is simulated and sync is off.</p>}
         {statusError && <p className="error-text small" role="alert">{statusError}</p>}
         {sync && (sync.running || (sync.finished_at && !sync.error)) && <SyncProgress sync={sync} status={status} />}
         {sync?.error && !sync.running && (
           <PairingHelp kind={sync.error_kind} message={sync.error} again="Sync now" />
         )}
-        {status?.error && !checking && <PairingHelp kind={status.error_kind} message={status.error} />}
+        {status?.error && !checking && (
+          <PairingHelp kind={status.error_kind} message={status.error} again={demo ? "Check strap" : "Sync now"} />
+        )}
       </div>
     </Window>
   );

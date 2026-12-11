@@ -13,6 +13,7 @@ PAGES_PER_HOUR = 245  # wearable5.0 FINDINGS: the strap writes ~245 history page
 
 GET_HELLO = 145
 GET_DATA_RANGE = 34
+GET_BATTERY_LEVEL = 26
 TOGGLE_REALTIME_HR = 3
 REALTIME_HR = 40  # packet type of a realtime heart-rate frame
 
@@ -26,6 +27,11 @@ async def read_strap_status(link) -> dict:
     f = (hello or {}).get("fields") or {}
     if f.get("battery_tenths") is not None:
         out["battery_pct"] = round(f["battery_tenths"] / 10)
+    else:  # fall back to GET_BATTERY_LEVEL
+        b = await link.request(GET_BATTERY_LEVEL, b"\x00")
+        pct = ((b or {}).get("fields") or {}).get("percent")
+        if pct is not None:
+            out["battery_pct"] = round(pct)
     if f.get("fw_major") is not None:
         out["firmware"] = f"{f['fw_major']}.{f['fw_minor']}.{f['fw_patch']}.{f['fw_build']}"
     rng = await link.request(GET_DATA_RANGE, b"\x00", min_len=78)

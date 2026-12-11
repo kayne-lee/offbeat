@@ -64,8 +64,8 @@ class App:
         self.db = db
         self.demo = demo_mode
         self.gate = StrapGate()  # one strap operation (sync, status, live) at a time
-        self.sync = SyncJob(db, self.gate, link_factory)
         self.status = StatusJob(self.gate, link_factory, demo_mode)
+        self.sync = SyncJob(db, self.gate, link_factory, on_strap_info=self.status.record)
         self.live = LiveJob(self.gate, link_factory, demo_mode)
         self.summarizer = SummaryJob(self.days_for_summary, ml_available, summarizer)
         self._cache: dict = {}

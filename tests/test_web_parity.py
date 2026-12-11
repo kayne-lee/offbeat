@@ -218,6 +218,16 @@ def test_sync_downloads_and_reports_progress(server, tmp_path):
     assert call(base + "/api/info")[1]["last_sync_records"] == 3
 
 
+def test_sync_also_reads_battery_and_firmware(server):
+    """One button: a sync fills the strap panel (battery, firmware, unsynced) without a separate check."""
+    base, _ = server(link_factory=lambda: FakeLink())
+    call(base + "/api/sync", "POST")
+    wait_for(lambda: call(base + "/api/sync")[1]["finished_at"])
+    st = call(base + "/api/strap")[1]["status"]
+    assert st["ok"] is True and st["checked_at"]
+    assert st["strap"]["battery_pct"] == 81 and st["strap"]["firmware"] == "41.16.6.0"
+
+
 def test_sync_not_paired_gives_guidance_kind(server):
     base, _ = server(link_factory=lambda: FakeLink(fail=StrapNotPaired("pair first")))
     call(base + "/api/sync", "POST")

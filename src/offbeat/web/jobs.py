@@ -121,7 +121,8 @@ class SyncJob(_Job):
     """One strap sync at a time, run in a background thread, with progress the page can poll."""
 
     def __init__(self, db: str, gate: StrapGate | None = None, link_factory: Callable = default_link,
-                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
+                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT,
+                 on_strap_info: Callable[[dict], None] | None = None) -> None:
         super().__init__({"running": False, "phase": None, "message": None, "error": None, "error_kind": None,
                           "chunks": 0, "records": 0, "newest": None, "started_at": None, "finished_at": None,
                           "complete": None})
@@ -129,6 +130,11 @@ class SyncJob(_Job):
         self.gate = gate or StrapGate()
         self.link_factory = link_factory
         self.connect_timeout = connect_timeout
+        self.on_strap_info = on_strap_info  # battery, firmware and unsynced hours, read while connected
+
+    def _strap_info(self, info: dict) -> None:
+        if self.on_strap_info:
+            self.on_strap_info(info)
 
     def start(self) -> bool:
         with self.lock:
@@ -163,7 +169,7 @@ class SyncJob(_Job):
             try:
                 async with _open_link(self.link_factory, self.connect_timeout) as link:
                     self._set(message=f"Connected to {link.name}", phase="connected")
-                    await link.request(145, b"\x01")
+                    self._strap_info(await read_strap_status(link))  # starts with the GET_HELLO a sync needs
 
                     def progress(chunks: int, records: int, newest: int | None) -> None:
                         self._set(message="Downloading history", phase="downloading", chunks=chunks, records=records,
@@ -174,6 +180,11 @@ class SyncJob(_Job):
                     result = await sync.run()
                     log.info("SyncJob finished: complete=%s chunks=%d records=%d",
                              result.complete, result.chunks, result.records)
+                    link.listeners.remove(sync.feed)
+                    try:  # unsynced hours changed; refresh what the page shows
+                        self._strap_info(await read_strap_status(link))
+                    except Exception as e:
+                        log.warning("Strap status after sync failed: %s", e)
                     self._set(message="Sync complete" if result.complete else "Stopped early; sync again to continue",
                               records=result.records, chunks=result.chunks, complete=result.complete, phase="done")
             finally:
@@ -213,6 +224,10 @@ class StatusJob(_Job):
         finally:
             self._set(running=False, checked_at=time.time())
             self.gate.release("status")
+
+    def record(self, info: dict) -> None:
+        """Strap info read by another operation (a sync), shown as if from a check."""
+        self._set(ok=True, strap=info, error=None, error_kind=None, checked_at=time.time())
 
     async def _check(self) -> dict:
         if self.demo:
