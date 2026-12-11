@@ -155,27 +155,29 @@ class SyncJob(_Job):
             self.gate.release("sync")
 
     async def _sync(self) -> None:
+        from ..schedule import SyncLock
         from ..sync import HistorySync
 
-        store = Store(self.db)
-        try:
-            async with _open_link(self.link_factory, self.connect_timeout) as link:
-                self._set(message=f"Connected to {link.name}", phase="connected")
-                await link.request(145, b"\x01")
+        with SyncLock(self.db):
+            store = Store(self.db)
+            try:
+                async with _open_link(self.link_factory, self.connect_timeout) as link:
+                    self._set(message=f"Connected to {link.name}", phase="connected")
+                    await link.request(145, b"\x01")
 
-                def progress(chunks: int, records: int, newest: int | None) -> None:
-                    self._set(message="Downloading history", phase="downloading", chunks=chunks, records=records,
-                              newest=newest)
+                    def progress(chunks: int, records: int, newest: int | None) -> None:
+                        self._set(message="Downloading history", phase="downloading", chunks=chunks, records=records,
+                                  newest=newest)
 
-                sync = HistorySync(store, link.send, progress)
-                link.listeners.append(sync.feed)
-                result = await sync.run()
-                log.info("SyncJob finished: complete=%s chunks=%d records=%d",
-                         result.complete, result.chunks, result.records)
-                self._set(message="Sync complete" if result.complete else "Stopped early; sync again to continue",
-                          records=result.records, chunks=result.chunks, complete=result.complete, phase="done")
-        finally:
-            store.close()
+                    sync = HistorySync(store, link.send, progress)
+                    link.listeners.append(sync.feed)
+                    result = await sync.run()
+                    log.info("SyncJob finished: complete=%s chunks=%d records=%d",
+                             result.complete, result.chunks, result.records)
+                    self._set(message="Sync complete" if result.complete else "Stopped early; sync again to continue",
+                              records=result.records, chunks=result.chunks, complete=result.complete, phase="done")
+            finally:
+                store.close()
 
 
 class StatusJob(_Job):

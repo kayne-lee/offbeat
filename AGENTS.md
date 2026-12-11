@@ -83,6 +83,8 @@ agent shell may need permission to use Bluetooth at all.
 | `web` | serves until stopped; `--no-open`, `--port`, `--demo` |
 | `live` | `--seconds` (default 60), `--scan-timeout`, `--pairing-timeout` |
 | `export` | writes `daily.csv` and `seconds.csv` to `--out` (health data) |
+| `backup` | `--out DIR`, `--keep N` (default 7), `--json`; online SQLite snapshot + rotation (health data) |
+| `schedule` | `install\|status\|uninstall`, `--interval`, `--max-minutes`, `--with-web`, `--backup-dir`, `--json` (macOS `launchd`) |
 | `summarize` | needs `--extra ml`; downloads a model the first time |
 | `mcp` | needs `--extra mcp`; an MCP server on stdio, started by a client |
 

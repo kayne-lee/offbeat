@@ -1,18 +1,18 @@
 # `--json` output
 
-`doctor`, `status`, `sync`, `report` and `import` emit a versioned single-line JSON envelope (`schema_version: 1`).
+`doctor`, `status`, `sync`, `report`, `import`, `backup` and `schedule` emit a versioned single-line JSON envelope (`schema_version: 1`).
 Additional analytics and Life commands (`calibrate`, `profile`, `life`, `workouts`, `journal`, `cycle`, and
 `report --period weekly|monthly`) also accept `--json` and emit their domain JSON object directly. Anything else goes
 to stderr. A mistake in the arguments themselves is reported by the usual usage message on stderr, with no document.
 
 Current envelope `schema_version`: **1**. Within a version, keys may be added; they are not removed, renamed or retyped.
 
-## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`)
+## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`, `backup`, `schedule`)
 
 | Key | Type | |
 |---|---|---|
 | `schema_version` | int | |
-| `command` | string | `doctor`, `status`, `sync`, `report` or `import` |
+| `command` | string | `doctor`, `status`, `sync`, `report`, `import`, `backup`, or `schedule` |
 | `ok` | bool | |
 | `error` | `null` or `{"code", "message"}` | `message` is one line saying what to do |
 
@@ -21,7 +21,8 @@ A command's own keys are present even when it fails (`null`, empty or zero).
 Exit codes: 0 ok; 1 `doctor` found a blocker; 2 error; 130 interrupted.
 
 Error codes: `strap_not_found`, `strap_not_paired`, `strap_timeout`, `bluetooth_off`, `bluetooth_denied`,
-`bluetooth_unavailable`, `bluetooth_error`, `bad_export`, `database_error`, `os_error`, `internal_error`.
+`bluetooth_unavailable`, `bluetooth_error`, `bad_export`, `sync_locked`, `backup_error`, `schedule_error`,
+`database_error`, `os_error`, `internal_error`.
 
 Timestamps are ISO 8601 in local time with the UTC offset, such as `2026-01-31T07:15:00-05:00`.
 
@@ -63,6 +64,8 @@ Messages are for reading, not parsing. They contain counts, never health values.
 | `new_records` | int | per-second records not seen before |
 | `seconds` | number or null | |
 | `newest_record` | timestamp or null | |
+| `skipped` | string (optional) | `"already_running"` when `--skip-if-locked` skips an overlapping sync |
+| `backup` | object (optional) | present when `--backup-dir` is passed (backup result, `{"skipped": "no_new_records"}`, or `{"error": ...}`) |
 
 ## `report`
 
@@ -86,6 +89,22 @@ Messages are for reading, not parsing. They contain counts, never health values.
 
 `counts`: `{cycles, sleeps, workouts, journal}` (rows read from the export) or `null` on error.
 `first_date`, `last_date`: `YYYY-MM-DD` or null.
+
+## `backup`
+
+| Key | Type | |
+|---|---|---|
+| `path` | string or null | path to the newly written SQLite snapshot |
+| `size_bytes` | int or null | size of the snapshot in bytes |
+| `kept` | int or null | total snapshots retained in `--out` after rotation |
+| `pruned` | list of strings | paths of older snapshots removed by rotation |
+| `created_at` | timestamp or null | |
+| `integrity_ok` | bool | result of `PRAGMA quick_check` on the snapshot |
+
+## `schedule`
+
+`action`: `"install"`, `"status"`, or `"uninstall"`. Additional fields depend on the action (`installed`, `loaded`,
+`sync`, `web`, `lock`, `uninstalled`, `removed`).
 
 ---
 

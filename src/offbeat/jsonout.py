@@ -17,6 +17,9 @@ FIELDS = {
     "import": {"counts": None, "first_date": None, "last_date": None},
     "sync": {"strap_name": None, "complete": False, "chunks": 0, "new_records": 0, "seconds": None,
              "newest_record": None},
+    "backup": {"path": None, "size_bytes": None, "kept": None, "pruned": [], "created_at": None,
+               "integrity_ok": False},
+    "schedule": {"action": None},
 }
 
 
