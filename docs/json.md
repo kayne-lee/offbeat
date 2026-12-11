@@ -1,6 +1,6 @@
 # `--json` output
 
-`doctor`, `status`, `sync`, `report` and `import` emit a versioned single-line JSON envelope (`schema_version: 1`).
+`doctor`, `status`, `sync`, `report`, `import`, `backup` and `schedule` emit a versioned single-line JSON envelope (`schema_version: 1`).
 Additional analytics and Life commands (`calibrate`, `profile`, `life`, `workouts`, `journal`, `cycle`, and
 `report --period weekly|monthly`) also accept `--json` and emit their domain JSON object directly. Anything else goes
 to stderr. A mistake in the arguments themselves is reported by the usual usage message on stderr, with no document.
@@ -21,7 +21,8 @@ A command's own keys are present even when it fails (`null`, empty or zero).
 Exit codes: 0 ok; 1 `doctor` found a blocker; 2 error; 130 interrupted.
 
 Error codes: `strap_not_found`, `strap_not_paired`, `strap_timeout`, `bluetooth_off`, `bluetooth_denied`,
-`bluetooth_unavailable`, `bluetooth_error`, `bad_export`, `database_error`, `os_error`, `internal_error`.
+`bluetooth_unavailable`, `bluetooth_error`, `bad_export`, `sync_locked`, `backup_error`, `schedule_error`,
+`database_error`, `os_error`, `internal_error`.
 
 Timestamps are ISO 8601 in local time with the UTC offset, such as `2026-01-31T07:15:00-05:00`.
 
@@ -86,6 +87,22 @@ Messages are for reading, not parsing. They contain counts, never health values.
 
 `counts`: `{cycles, sleeps, workouts, journal}` (rows read from the export) or `null` on error.
 `first_date`, `last_date`: `YYYY-MM-DD` or null.
+
+## `backup`
+
+| Key | Type | |
+|---|---|---|
+| `path` | string or null | path to the newly written SQLite snapshot |
+| `size_bytes` | int or null | size of the snapshot in bytes |
+| `kept` | int or null | total snapshots retained in `--out` after rotation |
+| `pruned` | list of strings | paths of older snapshots removed by rotation |
+| `created_at` | timestamp or null | |
+| `integrity_ok` | bool | result of `PRAGMA quick_check` on the snapshot |
+
+## `schedule`
+
+`action`: `"install"`, `"status"`, or `"uninstall"`. Additional fields depend on the action (`installed`, `loaded`,
+`sync`, `web`, `lock`, `uninstalled`, `removed`).
 
 ---
 

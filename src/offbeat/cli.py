@@ -44,6 +44,12 @@ def _fail(args, code: str, message: str) -> int:
 
 
 async def _sync(args) -> int:
+    from .backup import BackupError, backup_database, should_auto_backup
+    from .schedule import SyncLock, SyncLockedError, rotate_log_file
+
+    if getattr(args, "rotate_log", None):
+        rotate_log_file(args.rotate_log)
+
     def on_connect(name: str | None) -> None:
         if not args.json:
             print(f"connected to {name}")
@@ -52,18 +58,57 @@ async def _sync(args) -> int:
         if not args.json:
             print(f"\r  {chunks} chunks, {records} new records, up to {_fmt_time(newest)}", end="", flush=True)
 
-    with Store(args.db) as store:
-        try:
-            result = await strap.sync_history(store, args.max_minutes * 60, args.scan_timeout, args.pairing_timeout,
-                                              on_connect, progress)
-        except strap.error_types() as e:
-            return _fail(args, *strap.describe_error(e))
+    lock = SyncLock(args.db)
+    try:
+        lock.acquire()
+    except SyncLockedError as e:
+        if getattr(args, "skip_if_locked", False):
+            log.info("Skipping sync: %s", e)
+            if args.json:
+                emit(document("sync", skipped="already_running"))
+            else:
+                print(f"sync skipped: {e}")
+            return 0
+        return _fail(args, "sync_locked", str(e))
+
+    try:
+        with Store(args.db) as store:
+            try:
+                result = await strap.sync_history(store, args.max_minutes * 60, args.scan_timeout, args.pairing_timeout,
+                                                  on_connect, progress)
+            except strap.error_types() as e:
+                return _fail(args, *strap.describe_error(e))
+
+        backup_info: dict | None = None
+        backup_dir = getattr(args, "backup_dir", None)
+        if backup_dir:
+            backup_keep = getattr(args, "backup_keep", 7)
+            if should_auto_backup(backup_dir, new_records=result["new_records"]):
+                try:
+                    bres = backup_database(args.db, backup_dir, keep=backup_keep)
+                    backup_info = bres.to_dict()
+                except (BackupError, ValueError, OSError) as e:
+                    log.warning("Post-sync backup failed: %s", e)
+                    backup_info = {"error": str(e)}
+            else:
+                backup_info = {"skipped": "no_new_records"}
+    finally:
+        lock.release()
+
     if args.json:
-        emit(document("sync", **{**result, "newest_record": timestamp(result["newest_record"])}))
+        extra = {"backup": backup_info} if backup_info is not None else {}
+        emit(document("sync", **{**result, "newest_record": timestamp(result["newest_record"]), **extra}))
     else:
         print()
         state = "complete" if result["complete"] else "stopped early (run sync again to continue)"
         print(f"sync {state}: {result['new_records']} new records in {result['seconds']:.0f}s")
+        if backup_info is not None:
+            if "error" in backup_info:
+                print(f"offbeat: post-sync backup failed: {backup_info['error']}", file=sys.stderr)
+            elif "skipped" in backup_info:
+                print("backup skipped (no new records)")
+            else:
+                print(f"backup saved: {backup_info['path']} (kept {backup_info['kept']})")
     return 0
 
 
@@ -236,6 +281,116 @@ def _mcp(args) -> int:
     return 0
 
 
+def _fmt_bytes(n: int) -> str:
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
+def _backup(args) -> int:
+    from .backup import BackupError, backup_database
+
+    try:
+        res = backup_database(args.db, args.out, keep=args.keep)
+    except (BackupError, ValueError) as e:
+        return _fail(args, "backup_error", str(e))
+    if args.json:
+        emit(document("backup", **res.to_dict()))
+    else:
+        pruned_note = f", pruned {len(res.pruned)} old" if res.pruned else ""
+        print(f"backup written: {res.path} ({_fmt_bytes(res.size_bytes)}, {res.kept} kept{pruned_note})")
+    return 0
+
+
+def _schedule(args) -> int:
+    from .schedule import ScheduleError, install_schedule, schedule_status, uninstall_schedule
+
+    agents_dir = args.launch_agents_dir
+    try:
+        if args.action == "install":
+            kwargs: dict = {
+                "db_path": args.db,
+                "interval_minutes": args.interval,
+                "max_minutes": args.max_minutes,
+                "with_web": args.with_web,
+                "web_port": args.web_port,
+                "backup_dir": args.backup_dir,
+                "backup_keep": args.backup_keep,
+                "load": not args.no_load,
+            }
+            if agents_dir is not None:
+                kwargs["launch_agents_dir"] = agents_dir
+            if args.log_dir is not None:
+                kwargs["log_dir"] = args.log_dir
+            res = install_schedule(**kwargs)
+            if args.json:
+                emit(document("schedule", action="install", **res))
+            else:
+                sync_info = res["sync"]
+                state = "installed and loaded" if res["loaded"] else "written (not loaded)"
+                print(f"sync schedule {state}: {sync_info['plist_path']}")
+                print(f"  interval: every {sync_info['interval_minutes']} min (max {sync_info['max_minutes']} min/run)")
+                print(f"  log: {sync_info['log_path']}")
+                if sync_info.get("backup_dir"):
+                    print(f"  post-sync backup: {sync_info['backup_dir']} (keep {sync_info['backup_keep']})")
+                if res["web"]:
+                    print(f"web dashboard agent: {res['web']['plist_path']} (port {res['web']['port']})")
+            return 0
+
+        if args.action == "status":
+            kwargs = {"db_path": args.db}
+            if agents_dir is not None:
+                kwargs["launch_agents_dir"] = agents_dir
+            res = schedule_status(**kwargs)
+            if args.json:
+                emit(document("schedule", action="status", **res))
+            else:
+                if not res["installed"]:
+                    print("sync schedule: not installed (run `offbeat schedule install`)")
+                else:
+                    s = res["sync"]
+                    rt = s.get("runtime") or {}
+                    loaded_str = "loaded" if rt.get("loaded") else ("not loaded" if rt.get("loaded") is False else "unknown")
+                    print(f"sync schedule: installed ({loaded_str})")
+                    print(f"  plist: {s['plist_path']}")
+                    print(f"  interval: every {s.get('interval_minutes')} min (max {s.get('max_minutes')} min/run)")
+                    if s.get("backup_dir"):
+                        print(f"  post-sync backup: {s['backup_dir']} (keep {s.get('backup_keep')})")
+                    if rt.get("last_exit_code") is not None:
+                        print(f"  last exit code: {rt['last_exit_code']}")
+                    print(f"  log: {s.get('log_path')}")
+                if res["web"]:
+                    w = res["web"]
+                    wrt = w.get("runtime") or {}
+                    wloaded = "loaded" if wrt.get("loaded") else ("not loaded" if wrt.get("loaded") is False else "unknown")
+                    print(f"web dashboard agent: installed ({wloaded}, port {w.get('port')})")
+                lock = res["lock"]
+                if lock["locked"]:
+                    print(f"sync lock: active (pid {lock['pid']})")
+                else:
+                    print("sync lock: idle")
+            return 0
+
+        if args.action == "uninstall":
+            kwargs = {"unload": not args.no_load}
+            if agents_dir is not None:
+                kwargs["launch_agents_dir"] = agents_dir
+            res = uninstall_schedule(**kwargs)
+            if args.json:
+                emit(document("schedule", action="uninstall", **res))
+            else:
+                if res["removed"]:
+                    print(f"removed schedule agents: {', '.join(res['removed'])}")
+                else:
+                    print("no installed schedule agents found")
+            return 0
+    except (ScheduleError, ValueError) as e:
+        return _fail(args, "schedule_error", str(e))
+    return 0
+
+
 def _add_agent_arguments(sub) -> None:
     """--json, non-interactive time limits, and the doctor and mcp commands."""
     for name in ("sync", "status", "report", "import"):
@@ -269,6 +424,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=False)
     p = sub.add_parser("sync", help="download stored history from the strap into the local database")
     p.add_argument("--max-minutes", type=float, default=60)
+    p.add_argument("--backup-dir", default=None, help="directory for automatic post-sync SQLite snapshots")
+    p.add_argument("--backup-keep", type=int, default=7, help="snapshots to keep with --backup-dir (0 = keep all, default: 7)")
+    p.add_argument("--skip-if-locked", action="store_true", help="exit 0 without syncing if another sync is already running")
+    p.add_argument("--rotate-log", default=None, help=argparse.SUPPRESS)
     sub.add_parser("status", help="battery, firmware, unsynced hours, and database info")
     p = sub.add_parser("live", help="stream live heart rate")
     p.add_argument("--seconds", type=float, default=60)
@@ -280,6 +439,30 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
     p.add_argument("--out", default="export")
     p.add_argument("--days", type=int, default=30)
+    p = sub.add_parser("backup", help="write a safe online SQLite backup snapshot with optional rotation")
+    p.add_argument("--out", required=True, help="directory to write the backup snapshot (e.g. an iCloud Drive folder)")
+    p.add_argument("--keep", type=int, default=7, help="snapshots to retain in --out (0 = keep all, default: 7)")
+    p.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    p = sub.add_parser("schedule", help="manage macOS launchd background auto-sync (and optional web dashboard)")
+    ssub = p.add_subparsers(dest="action", required=True)
+    si = ssub.add_parser("install", help="install and load ~/Library/LaunchAgents/com.offbeat.sync.plist")
+    si.add_argument("--interval", type=int, default=60, help="minutes between sync attempts (default: 60)")
+    si.add_argument("--max-minutes", type=float, default=10, help="max minutes per scheduled sync run (default: 10)")
+    si.add_argument("--with-web", action="store_true", help="also keep `offbeat web` running in the background")
+    si.add_argument("--web-port", type=int, default=8765, help="port for background `offbeat web` (default: 8765)")
+    si.add_argument("--backup-dir", default=None, help="directory for automatic post-sync SQLite snapshots")
+    si.add_argument("--backup-keep", type=int, default=7, help="snapshots to keep in --backup-dir (0 = keep all, default: 7)")
+    si.add_argument("--launch-agents-dir", default=None, help=argparse.SUPPRESS)
+    si.add_argument("--log-dir", default=None, help=argparse.SUPPRESS)
+    si.add_argument("--no-load", action="store_true", help="write plist file(s) without calling launchctl")
+    si.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    ss = ssub.add_parser("status", help="show installed schedule, launchd state, and sync lock status")
+    ss.add_argument("--launch-agents-dir", default=None, help=argparse.SUPPRESS)
+    ss.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    su = ssub.add_parser("uninstall", help="unload and remove Offbeat launchd agent plist(s)")
+    su.add_argument("--launch-agents-dir", default=None, help=argparse.SUPPRESS)
+    su.add_argument("--no-load", action="store_true", help="remove plist file(s) without calling launchctl")
+    su.add_argument("--json", action="store_true", help="print one JSON document instead of text")
     p = sub.add_parser("summarize", help="written summary of recent days from a local Hugging Face model")
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--model", default=DEFAULT_MODEL)
@@ -382,8 +565,8 @@ def _run(args) -> int:
         from .life_cli import cmd_cycle, cmd_journal, cmd_life, cmd_profile, cmd_workouts
         return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,
                 "journal": cmd_journal, "cycle": cmd_cycle}[args.cmd](args)
-    return {"report": _report, "export": _export, "summarize": _summarize, "web": _web, "import": _import,
-            "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
+    return {"report": _report, "export": _export, "backup": _backup, "schedule": _schedule, "summarize": _summarize,
+            "web": _web, "import": _import, "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
 
 
 if __name__ == "__main__":
