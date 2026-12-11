@@ -18,6 +18,7 @@ TO_STRAP = "fd4b0002-cce1-4033-93ce-002d5875f58a"
 FROM_STRAP = ("fd4b0003-cce1-4033-93ce-002d5875f58a",  # command responses
               "fd4b0004-cce1-4033-93ce-002d5875f58a",  # events
               "fd4b0005-cce1-4033-93ce-002d5875f58a")  # data
+RESULT_PENDING = 2  # COMMAND_RESPONSE result byte: "working on it", no data yet
 STANDARD_HR = "00002a37-0000-1000-8000-00805f9b34fb"
 
 # Only commands that read data or acknowledge history. Everything in the schema's "destructive" list
@@ -138,9 +139,10 @@ class StrapLink:
 
     def _on_notify(self, uuid: str, data: bytes) -> None:
         for raw in self._streams[uuid].feed(data):
-            if raw[8] == 36 and len(raw) > 10:  # COMMAND_RESPONSE: byte 10 is the command it answers
+            if raw[8] == 36 and len(raw) > 12:  # COMMAND_RESPONSE: byte 10 is the command, byte 12 the result
                 waiting = self._waiting.get(raw[10])
-                if waiting and len(raw) >= waiting[0] and not waiting[1].done():
+                # A PENDING reply (result 2) has an empty body; the strap answers properly when asked again.
+                if waiting and raw[12] != RESULT_PENDING and len(raw) >= waiting[0] and not waiting[1].done():
                     waiting[1].set_result(raw)
             for listener in self.listeners:
                 listener(raw)
@@ -168,18 +170,28 @@ class StrapLink:
             timeout=timeout,
         )
 
-    async def request(self, command: int, args: bytes = b"", timeout: float = 3, min_len: int = 0) -> dict | None:
-        """Send a command and return its decoded COMMAND_RESPONSE, or None on timeout."""
+    async def request(self, command: int, args: bytes = b"", timeout: float = 3, min_len: int = 0,
+                      attempts: int = 3) -> dict | None:
+        """Send a command and return its decoded COMMAND_RESPONSE, or None on timeout.
+
+        PENDING replies are skipped (see `_on_notify`). If no final reply arrives, the command is sent again:
+        the strap often answers GET_HELLO with PENDING first and with the real data on the next request."""
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._waiting[command] = (min_len, fut)
+        raw = None
         try:
-            await self.send(command, args, timeout=timeout)
-            raw = await asyncio.wait_for(fut, timeout)
-        except asyncio.TimeoutError:
-            log.warning("BLE request command=%d timed out after %.1fs", command, timeout)
-            return None
+            for attempt in range(1, attempts + 1):
+                await self.send(command, args, timeout=timeout)
+                try:
+                    raw = await asyncio.wait_for(asyncio.shield(fut), timeout if attempt == attempts else 1.0)
+                    break
+                except asyncio.TimeoutError:
+                    log.debug("BLE request command=%d: no final reply (attempt %d/%d)", command, attempt, attempts)
         finally:
             self._waiting.pop(command, None)
+        if raw is None:
+            log.warning("BLE request command=%d got no final reply after %d attempts", command, attempts)
+            return None
         try:
             return decode_frame(raw)
         except FrameError:

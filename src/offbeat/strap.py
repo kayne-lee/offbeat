@@ -89,6 +89,10 @@ async def read_status(scan_timeout: float = SCAN_TIMEOUT, pairing_timeout: float
     async with connect(scan_timeout, pairing_timeout) as link:
         hello = ((await link.request(145, b"\x01")) or {}).get("fields") or {}  # GET_HELLO
         rng = ((await link.request(34, b"\x00", min_len=78)) or {}).get("fields") or {}  # GET_DATA_RANGE
+        if hello.get("battery_tenths") is None:  # fall back to GET_BATTERY_LEVEL (whole percent)
+            pct = (((await link.request(26, b"\x00")) or {}).get("fields") or {}).get("percent")
+            if pct is not None:
+                hello["battery_tenths"] = pct * 10
         name = link.name
     battery, behind, total = hello.get("battery_tenths"), rng.get("pages_behind"), rng.get("total_pages")
     fw = None
