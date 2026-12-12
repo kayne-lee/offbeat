@@ -5,6 +5,7 @@ import { fmtH } from "../format";
 import { useReveal } from "../hooks";
 import { PulseLoader } from "./PulseLoader";
 import { Window } from "./Window";
+import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
 
 type Tab = "coach" | "longevity" | "activity" | "journal" | "reports" | "profile";
 
@@ -176,6 +177,7 @@ export function LifeHub({
 
   // Workout inline label editor
   const [editingWid, setEditingWid] = useState<string | null>(null);
+  const [dismissedW, setDismissedW] = useState<DismissedWorkout | null>(null);
   const [editLabel, setEditLabel] = useState("");
 
   // Journal custom behavior
@@ -603,6 +605,16 @@ export function LifeHub({
                     <h3>Workouts ({life.workouts.length})</h3>
                     <span className="sub mono">Auto-detected from HR + motion &amp; WHOOP import</span>
                   </div>
+                  <UndoDismiss
+                    item={dismissedW}
+                    onUndo={async () => {
+                      if (!dismissedW) return;
+                      await api.workoutFeedback({ action: "restore", workout_id: dismissedW.id });
+                      setDismissedW(null);
+                      onChanged();
+                    }}
+                    onClose={() => setDismissedW(null)}
+                  />
                   {life.workouts.length === 0 ? (
                     <p className="life-empty">No workouts detected or imported in this window.</p>
                   ) : (
@@ -661,6 +673,7 @@ export function LifeHub({
                                     disabled={demo && !IS_STATIC_DEMO}
                                     onClick={async () => {
                                       await api.workoutFeedback({ action: "dismiss", workout_id: w.id });
+                                      setDismissedW({ id: w.id, label: w.label, start: w.start ?? null, end: w.end ?? null, date: w.date });
                                       onChanged();
                                     }}
                                   >

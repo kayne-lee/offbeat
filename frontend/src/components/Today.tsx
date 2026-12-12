@@ -4,6 +4,7 @@ import { fmtH, fmtLong, fmtNum, hm, isNum, zone, ZONE_NAME, type Zone } from "..
 import { useDayMinutes } from "../hooks";
 import { HeartRateChart } from "./HeartRateChart";
 import { SleepStagesChart } from "./SleepStagesChart";
+import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
 import { Chevron, Window } from "./Window";
 
 /** Single-metric arrow threshold in MAD spreads (stricter than 2.0 to avoid noisy day-to-day arrows). */
@@ -83,6 +84,20 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   const rec = recoverySub(d, z, recoveryModel);
   const { activities, sportCatalog, refresh: refreshDay } = useDayMinutes(day?.date ?? null, reloadKey);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<DismissedWorkout | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+
+  const undoDismiss = async () => {
+    if (!dismissed) return;
+    setUndoBusy(true);
+    try {
+      await api.workoutFeedback({ action: "restore", workout_id: dismissed.id });
+      setDismissed(null);
+      refreshDay();
+    } finally {
+      setUndoBusy(false);
+    }
+  };
 
   const sendFeedback = async (
     act: DetectedActivity,
@@ -100,6 +115,7 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
         end_ts: act.end_ts,
         features: act.features ?? null,
       });
+      setDismissed(action === "dismiss" ? { id: act.id, label: act.label, start: act.start, end: act.end } : null);
       refreshDay();
     } finally {
       setBusyId(null);
@@ -166,6 +182,7 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
               </span>
             </div>
             <HeartRateChart date={day?.date ?? null} reloadKey={reloadKey} imported={day?.source === "whoop"} activities={activities} />
+            <UndoDismiss item={dismissed} busy={undoBusy} onUndo={undoDismiss} onClose={() => setDismissed(null)} />
             {activities.length > 0 && (
               <div className="today-activities">
                 {activities.map((a) => {

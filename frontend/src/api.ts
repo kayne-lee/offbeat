@@ -551,7 +551,7 @@ const liveApi = {
   labelWorkout: (workout_id: string, label: string) =>
     call<{ error?: string }>("/api/workouts/label", post({ workout_id, label })),
   workoutFeedback: (payload: {
-    action: "confirm" | "relabel" | "dismiss" | "merge";
+    action: "confirm" | "relabel" | "dismiss" | "restore" | "merge";
     workout_id?: string;
     workout_ids?: string[];
     label?: string;

@@ -666,6 +666,18 @@ def load_activity_feedback(store: Store) -> dict[str, dict[str, Any]]:
     return out
 
 
+def restore_activity(store: Store, workout_id: str) -> dict[str, Any]:
+    """Undo a dismissal: forget the 'dismissed' feedback so the workout is shown again."""
+    existing = load_activity_feedback(store).get(workout_id)
+    if not existing or existing.get("status") != "dismissed":
+        raise ValueError(f"{workout_id} is not a dismissed workout")
+    with store.db:
+        store.db.execute(
+            "DELETE FROM activity_feedback WHERE workout_id = ? AND status = 'dismissed'", (workout_id,)
+        )
+    return {"workout_id": workout_id, "status": "restored"}
+
+
 def save_activity_feedback(
     store: Store,
     workout_id: str,

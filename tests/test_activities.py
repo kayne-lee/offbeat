@@ -18,6 +18,7 @@ from offbeat.activities import (
     extract_activity_features,
     load_activity_feedback,
     merge_activities,
+    restore_activity,
     save_activity_feedback,
 )
 from offbeat.fitness import detect_workouts
@@ -187,6 +188,73 @@ def test_dismiss_false_positive_and_merge_spans(tmp_path):
     store.close()
 
 
+def _strength_sets(t0: int, sets: int, *, set_min: int = 4, rest_min: int = 5, rest_hr: int = 86) -> list[Sample]:
+    """Sets at ~125 bpm with wrist bursts, separated by rests where HR stays well above resting."""
+    out: list[Sample] = []
+    t = t0
+    for i in range(sets):
+        out += _synth_session(t, set_min, hr_base=125, hr_amp=4, spm=15, spm_bursty=True,
+                              accel_base=0.15, accel_spike=0.6, grav_omega=0.25)
+        t += set_min * 60
+        if i < sets - 1:
+            out += _synth_session(t, rest_min, hr_base=rest_hr, hr_amp=2, spm=5, accel_base=0.04)
+            t += rest_min * 60
+    return out
+
+
+def test_strength_session_with_rests_between_sets_is_one_workout():
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    t0 = int(dt.datetime(2026, 5, 10, 14, 0, tzinfo=UTC).timestamp())
+    samples = _strength_sets(t0, 4)  # 4 x 4 min sets, 5 min rests: no single fragment reaches 15 min
+    ws = detect_workouts(samples, profile, 195, 52, tz=UTC)
+    assert len(ws) == 1
+    assert ws[0]["start_ts"] == t0
+    assert ws[0]["duration_min"] == 4 * 4 + 3 * 5
+
+
+def test_rest_bridge_needs_elevated_hr_and_short_gap():
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    t0 = int(dt.datetime(2026, 5, 10, 14, 0, tzinfo=UTC).timestamp())
+    # Back to near resting between bursts: separate short efforts, not a workout.
+    assert detect_workouts(_strength_sets(t0, 4, rest_hr=66), profile, 195, 52, tz=UTC) == []
+    # Rests longer than the bridge limit: not joined either.
+    assert detect_workouts(_strength_sets(t0, 4, rest_min=12), profile, 195, 52, tz=UTC) == []
+
+
+def test_rest_bridge_keeps_ids_the_person_already_touched(tmp_path):
+    store = Store(tmp_path / "fb.db")
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    t0 = int(dt.datetime(2026, 5, 10, 14, 0, tzinfo=UTC).timestamp())
+    warmup = _synth_session(t0, 4, hr_base=125, hr_amp=4, spm=15, spm_bursty=True,
+                            accel_base=0.15, accel_spike=0.6, grav_omega=0.25)
+    rest = _synth_session(t0 + 4 * 60, 5, hr_base=88, hr_amp=2, spm=5, accel_base=0.04)
+    main_t = t0 + 9 * 60
+    main = _synth_session(main_t, 20, hr_base=128, hr_amp=4, spm=15, spm_bursty=True,
+                          accel_base=0.15, accel_spike=0.6, grav_omega=0.25)
+    samples = warmup + rest + main
+    save_activity_feedback(store, f"strap:{main_t}", "confirmed", label="Strength Trainer")
+    ws = detect_workouts(samples, profile, 195, 52, tz=UTC, feedback=load_activity_feedback(store))
+    assert [w["id"] for w in ws] == [f"strap:{main_t}"]
+    assert ws[0]["label"] == "Strength Trainer"
+    store.close()
+
+
+def test_restore_undoes_a_dismissal(tmp_path):
+    store = Store(tmp_path / "fb.db")
+    profile = UserProfile(birth_year=1996, sex="male", height_cm=180.0, weight_kg=75.0)
+    t0 = int(dt.datetime(2026, 5, 10, 10, 0, tzinfo=UTC).timestamp())
+    samples = _synth_session(t0, 20, hr_base=148, spm=150, activity="run", accel_base=0.50)
+    wid = detect_workouts(samples, profile, 195, 52, tz=UTC)[0]["id"]
+    save_activity_feedback(store, wid, "dismissed", label="Running")
+    assert detect_workouts(samples, profile, 195, 52, tz=UTC, feedback=load_activity_feedback(store)) == []
+    assert restore_activity(store, wid)["status"] == "restored"
+    assert [w["id"] for w in detect_workouts(samples, profile, 195, 52, tz=UTC,
+                                             feedback=load_activity_feedback(store))] == [wid]
+    with pytest.raises(ValueError):
+        restore_activity(store, wid)  # nothing left to undo
+    store.close()
+
+
 def test_http_day_activities_and_feedback_endpoint(tmp_path):
     db = tmp_path / "srv.db"
     store = Store(db)
@@ -235,6 +303,22 @@ def test_http_day_activities_and_feedback_endpoint(tmp_path):
             day_data2 = json.loads(r.read())
         assert day_data2["activities"][0]["label"] == "Soccer"
         assert day_data2["activities"][0]["feedback_status"] == "confirmed"
+
+        # Dismiss, then Undo (restore) brings it back
+        def post_fb(payload: dict) -> dict:
+            r = urllib.request.Request(f"{base}/api/workouts/feedback", data=json.dumps(payload).encode(),
+                                       method="POST", headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(r) as resp:
+                return json.loads(resp.read())
+
+        def day_ids() -> list[str]:
+            with urllib.request.urlopen(f"{base}/api/day?date=2026-05-10") as resp:
+                return [a["id"] for a in json.loads(resp.read())["activities"]]
+
+        post_fb({"action": "dismiss", "workout_id": act["id"], "label": "Soccer"})
+        assert day_ids() == []
+        assert post_fb({"action": "restore", "workout_id": act["id"]})["status"] == "restored"
+        assert day_ids() == [act["id"]]
 
         # Cross-origin POST is refused with 403
         bad = urllib.request.Request(
