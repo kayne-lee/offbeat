@@ -149,7 +149,7 @@ def test_few_shot_personal_volleyball_adaptation(tmp_path):
     res = classify_activity(extract_activity_features(s_new, 195, 52, tz=UTC), personal=personal)
     assert res["sport"] == "Volleyball"
     assert res["candidates"][0]["source"] == "personal"
-    assert "Volleyball profile" in res["reason"]
+    assert "Volleyball sessions you labelled" in res["reason"]
     store.close()
 
 
@@ -252,6 +252,71 @@ def test_restore_undoes_a_dismissal(tmp_path):
                                              feedback=load_activity_feedback(store))] == [wid]
     with pytest.raises(ValueError):
         restore_activity(store, wid)  # nothing left to undo
+    store.close()
+
+
+def _gym_session(start_ts: int, minutes: int = 32) -> list[Sample]:
+    """Strength session as a wrist sees it on a gym floor: walking between stations, lots of wrist motion."""
+    return _synth_session(start_ts, minutes, hr_base=114, hr_amp=5, spm=45, spm_bursty=True, activity="walk",
+                          accel_base=0.30, accel_spike=1.1, grav_omega=0.40)
+
+
+def _whoop_workout(start: str, sport: str, avg_hr: int, max_hr: int, minutes: int) -> tuple[str, dict]:
+    return (f"{start}|{sport}", {"Workout start time": start, "Activity name": sport, "Average HR (bpm)": str(avg_hr),
+                                 "Max HR (bpm)": str(max_hr), "Duration (min)": str(minutes)})
+
+
+def test_strap_labels_outweigh_whoop_hr_only_profiles(tmp_path):
+    """WHOOP-logged lifting (long, low average HR) must not hide what the person's labelled strap sessions show,
+    and an HR-only WHOOP profile (Hiking) must not win on heart rate alone."""
+    store = Store(tmp_path / "p.db")
+    rows = [_whoop_workout(f"2026-04-{d:02d} 14:00:00", "Strength Trainer", 90, 130, 200) for d in range(1, 29)]
+    rows += [_whoop_workout(f"2026-03-{d:02d} 14:00:00", "Hiking", 113, 130, 30) for d in range(1, 21)]
+    store.save_whoop_rows("workouts", rows)
+    day = int(dt.datetime(2026, 5, 4, 14, 0, tzinfo=UTC).timestamp())
+    for i in range(2):  # two labelled gym sessions on the strap
+        t = day + i * 86400
+        feat = extract_activity_features(_gym_session(t), 195, 50, tz=UTC)
+        save_activity_feedback(store, f"strap:{t}", "confirmed", label="Strength Trainer",
+                               start_ts=t, end_ts=t + 32 * 60, features=feat.to_dict())
+    model = PersonalSportModel.from_store(store)
+    assert model.templates["Strength Trainer"].strap_count == 2
+    assert model.templates["Strength Trainer"].avg_hr > 105  # from the strap sessions, not WHOOP's 90
+
+    new = extract_activity_features(_gym_session(day + 3 * 86400, 30), 195, 50, tz=UTC)
+    clf = classify_activity(new, personal=model)
+    assert clf["sport"] == "Strength Trainer"
+    assert "you labelled" in clf["reason"]
+    store.close()
+
+
+def test_same_session_confirmed_twice_counts_once(tmp_path):
+    store = Store(tmp_path / "p.db")
+    t = int(dt.datetime(2026, 5, 4, 14, 0, tzinfo=UTC).timestamp())
+    feat = extract_activity_features(_gym_session(t), 195, 50, tz=UTC).to_dict()
+    save_activity_feedback(store, f"strap:{t}", "confirmed", label="Strength Trainer",
+                           start_ts=t, end_ts=t + 40 * 60, features=feat)
+    save_activity_feedback(store, f"strap:{t + 300}", "confirmed", label="Strength Trainer",
+                           start_ts=t + 300, end_ts=t + 32 * 60, features=feat)
+    assert PersonalSportModel.from_store(store).templates["Strength Trainer"].strap_count == 1
+    store.close()
+
+
+def test_restore_keeps_a_label_the_person_gave(tmp_path):
+    from offbeat.fitness import save_workout_label
+
+    store = Store(tmp_path / "p.db")
+    t = int(dt.datetime(2026, 5, 4, 14, 0, tzinfo=UTC).timestamp())
+    feat = extract_activity_features(_gym_session(t), 195, 50, tz=UTC).to_dict()
+    wid = f"strap:{t}"
+    save_workout_label(store, wid, "Strength Trainer")
+    save_activity_feedback(store, wid, "confirmed", label="Strength Trainer", start_ts=t, end_ts=t + 1920,
+                           features=feat)
+    save_activity_feedback(store, wid, "dismissed")
+    assert restore_activity(store, wid)["label"] == "Strength Trainer"
+    fb = load_activity_feedback(store)[wid]
+    assert fb["status"] == "confirmed" and fb["features"] == feat
+    assert PersonalSportModel.from_store(store).templates["Strength Trainer"].strap_count == 1
     store.close()
 
 
