@@ -21,6 +21,7 @@ from ..activities import (
     activity_feedback_stamp,
     load_activity_feedback,
     merge_activities,
+    restore_activity,
     save_activity_feedback,
 )
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
@@ -337,6 +338,10 @@ class App:
                 res = save_activity_feedback(store, wid, "dismissed")
                 self._invalidate_life_cache()
                 return res
+            if action == "restore":
+                res = restore_activity(store, wid)
+                self._invalidate_life_cache()
+                return res
             if action in ("confirm", "relabel"):
                 label = str(body.get("label") or "").strip()
                 if not label:
@@ -349,7 +354,7 @@ class App:
                 )
                 self._invalidate_life_cache()
                 return res
-            raise ValueError("action must be confirm, relabel, dismiss, or merge")
+            raise ValueError("action must be confirm, relabel, dismiss, restore, or merge")
         finally:
             store.close()
 

@@ -567,6 +567,47 @@ def _classify_workout(bins: list[_MinuteBin], hr_max: int | None) -> str:
     return "Cardio Workout"
 
 
+# Strength sessions alternate sets with rest. Between sets HR falls below the activity threshold for a few
+# minutes while staying well above resting, so the gap rule above splits one session into short fragments that
+# each fail the minimum duration. Bridge such rests.
+REST_BRIDGE_MAX_MIN = 8
+REST_BRIDGE_HR_ABOVE_RHR = 28.0
+REST_BRIDGE_HR_FLOOR = 80.0
+
+
+def _bridge_rest_gaps(
+    runs: list[list[_MinuteBin]], bins: list[_MinuteBin], rhr: float | None, touched: set[str],
+) -> list[list[_MinuteBin]]:
+    """Join active runs separated by a short, still-elevated rest (between sets), keeping the gap minutes.
+
+    A run whose own id the person already confirmed, relabelled or dismissed is never joined to an earlier one,
+    so its id (``strap:<start>``) and their feedback stay attached.
+    """
+    if len(runs) < 2:
+        return runs
+    floor = max(REST_BRIDGE_HR_FLOOR, (rhr + REST_BRIDGE_HR_ABOVE_RHR) if rhr else REST_BRIDGE_HR_FLOOR)
+    by_ts = {b.minute_ts: b for b in bins}
+    out: list[list[_MinuteBin]] = [list(runs[0])]
+    for run in runs[1:]:
+        prev = out[-1]
+        gap_start = prev[-1].minute_ts + 60
+        gap_min = (run[0].minute_ts - gap_start) // 60
+        gap_bins = [by_ts[t] for t in range(gap_start, run[0].minute_ts, 60) if t in by_ts]
+        bridge = (
+            0 < gap_min <= REST_BRIDGE_MAX_MIN
+            and f"strap:{run[0].minute_ts}" not in touched
+            and gap_bins and len(gap_bins) >= gap_min - 1  # strap was worn through the rest
+            and not any(b.asleep for b in gap_bins)
+            and statistics.fmean(b.hr_mean for b in gap_bins) >= floor
+        )
+        if bridge:
+            prev.extend(gap_bins)
+            prev.extend(run)
+        else:
+            out.append(list(run))
+    return out
+
+
 def detect_workouts(
     samples: list[Sample],
     profile: UserProfile,
@@ -634,6 +675,7 @@ def detect_workouts(
             runs.append([b])
 
     fb_map = feedback or {}
+    runs = _bridge_rest_gaps(runs, bins, rhr, touched=set(fb_map) | set(labels or {}))
     age = profile.effective_age(today)
     workouts: list[dict] = []
     seen_spans: set[tuple[int, int]] = set()

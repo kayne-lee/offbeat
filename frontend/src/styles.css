@@ -253,6 +253,14 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 }
 .activity-pill:hover { border-color: var(--accent); }
 .activity-pill.is-primary { background: var(--accent-soft); border-color: var(--accent); }
+.undo-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 12px; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 10px;
+  background: var(--accent-soft); font-size: 13px;
+}
+.undo-actions { display: flex; align-items: center; gap: 6px; }
+.undo-close { background: none; border: 0; color: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: .7; }
+.undo-close:hover { opacity: 1; }
 .activity-select {
   font-size: 11px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--surface, #111); color: var(--fg);
