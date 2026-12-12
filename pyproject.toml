@@ -1,6 +1,6 @@
 [project]
 name = "offbeat"
-version = "0.1.0"
+version = "0.1.1"
 description = "Use your WHOOP 5.0 / MG strap on your Mac over Bluetooth: no account, no subscription, no cloud."
 readme = "README.md"
 license = "MIT"
