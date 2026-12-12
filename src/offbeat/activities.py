@@ -373,6 +373,11 @@ class _SportTemplate:
     grav_delta: float | None
     dows: tuple[int, ...]
     hours: tuple[float, ...]
+    strap_count: int = 0  # sessions measured by the strap and labelled by the person (vs WHOOP-export rows)
+
+
+NEUTRAL_SIM = 0.35  # feature similarity that gives no personal bonus or penalty (see `bonus`)
+STRAP_FEAT_WEIGHT = 0.8  # extra weight on feature similarity per labelled strap session (up to 3)
 
 
 class PersonalSportModel:
@@ -405,20 +410,29 @@ class PersonalSportModel:
                 "hour": hour,
             })
 
-        # 2. Seed from confirmed / relabeled strap activities in SQLite (weighted 2x for richer sensor match)
+        # 2. Confirmed / relabelled strap activities. These are measured the same way new sessions are, so where a
+        #    sport has any, they define its profile; WHOOP's own numbers are only a fallback (see below).
         try:
             rows = store.db.execute(
-                "SELECT label, dow, hour, features FROM activity_feedback WHERE status = 'confirmed' AND label IS NOT NULL"
+                "SELECT label, dow, hour, features, start_ts, end_ts, updated_at FROM activity_feedback "
+                "WHERE status = 'confirmed' AND label IS NOT NULL ORDER BY updated_at DESC"
             ).fetchall()
         except sqlite3.OperationalError as e:
             if "no such table" in str(e).lower():
                 rows = []
             else:
                 raise
-        for label, dow, hour, feat_json in rows:
+        strap_buckets: dict[str, list[dict[str, Any]]] = {}
+        spans: list[tuple[int, int]] = []
+        for label, dow, hour, feat_json, start_ts, end_ts, _updated in rows:
             sport = (label or "").strip()
             if not sport:
                 continue
+            # The same session confirmed under two ids (e.g. before and after its span changed): count it once.
+            if start_ts is not None and end_ts is not None:
+                if any(start_ts < e and end_ts > s for s, e in spans):
+                    continue
+                spans.append((int(start_ts), int(end_ts)))
             f = json.loads(feat_json) if feat_json else {}
             entry = {
                 "avg_hr": f.get("avg_hr"),
@@ -432,13 +446,22 @@ class PersonalSportModel:
                 "dow": dow if dow is not None else f.get("dow"),
                 "hour": hour if hour is not None else f.get("hour"),
             }
-            buckets.setdefault(sport, []).append(entry)
+            strap_buckets.setdefault(sport, []).append(entry)
 
         templates: dict[str, _SportTemplate] = {}
-        for sport, items in buckets.items():
+        for sport in set(buckets) | set(strap_buckets):
+            whoop_items = buckets.get(sport, [])
+            strap_items = strap_buckets.get(sport, [])
+            items = whoop_items + strap_items
+
             def _med(k: str) -> float | None:
-                vs = [float(x[k]) for x in items if x.get(k) is not None]
-                return statistics.median(vs) if vs else None
+                # WHOOP's export uses its own segmentation (logged sessions often include warm-up and rest), so its
+                # HR and duration only stand in when there is no strap-measured session of this sport.
+                for src in (strap_items, whoop_items):
+                    vs = [float(x[k]) for x in src if x.get(k) is not None]
+                    if vs:
+                        return statistics.median(vs)
+                return None
 
             templates[sport] = _SportTemplate(
                 sport=sport,
@@ -453,6 +476,7 @@ class PersonalSportModel:
                 grav_delta=_med("grav_delta"),
                 dows=tuple(int(x["dow"]) for x in items if x.get("dow") is not None),
                 hours=tuple(float(x["hour"]) for x in items if x.get("hour") is not None),
+                strap_count=len(strap_items),
             )
         return cls(templates)
 
@@ -478,9 +502,15 @@ class PersonalSportModel:
             ("grav_delta", feat.grav_delta, tpl.grav_delta, 0.10),
         )
         for _, cur, ref, scale in checks:
-            if cur is not None and ref is not None:
-                z = (cur - ref) / scale
-                sims.append(math.exp(-0.5 * z * z))
+            if cur is None:
+                continue
+            if ref is None:
+                # Nothing known about this sport for this feature (e.g. WHOOP-only profiles have no motion data):
+                # neutral, so an HR-only match can't outweigh a profile that also matches how you moved.
+                sims.append(NEUTRAL_SIM)
+                continue
+            z = (cur - ref) / scale
+            sims.append(math.exp(-0.5 * z * z))
 
         feat_sim = statistics.fmean(sims) if sims else 0.5
 
@@ -496,7 +526,10 @@ class PersonalSportModel:
             sched_sim = 0.6 * hour_match + 0.4 * dow_match
 
         # Log-prior bonus: strong positive when personal features + habit align; mild penalty if very dissimilar
-        prior_boost = strength * (2.6 * (feat_sim - 0.35) + 1.1 * sched_sim)
+        # Sessions the person labelled on the strap carry the same sensor features as this one, so closeness to
+        # them (or distance from them) counts for more than an HR-only match against WHOOP-export rows.
+        feat_weight = 2.6 + STRAP_FEAT_WEIGHT * min(3, tpl.strap_count)
+        prior_boost = strength * (feat_weight * (feat_sim - NEUTRAL_SIM) + 1.1 * sched_sim)
         return prior_boost, (feat_sim >= 0.65 and tpl.count >= 1)
 
 
@@ -621,8 +654,13 @@ def _explain(sport: str, feat: ActivityFeatures, personal: PersonalSportModel | 
         parts.append(f"avg {round(feat.avg_hr)} bpm, {round(feat.spm)} spm")
 
     if personal_hit and personal is not None and sport in personal.templates:
-        n = personal.templates[sport].count
-        parts.append(f"matches your {sport} profile ({n} {'session' if n == 1 else 'sessions'})")
+        tpl = personal.templates[sport]
+        if tpl.strap_count:
+            n = tpl.strap_count
+            parts.append(f"like the {n} {sport} {'session' if n == 1 else 'sessions'} you labelled")
+        else:
+            n = tpl.count
+            parts.append(f"matches your {sport} profile ({n} {'session' if n == 1 else 'sessions'})")
     return " · ".join(parts)
 
 
@@ -667,10 +705,23 @@ def load_activity_feedback(store: Store) -> dict[str, dict[str, Any]]:
 
 
 def restore_activity(store: Store, workout_id: str) -> dict[str, Any]:
-    """Undo a dismissal: forget the 'dismissed' feedback so the workout is shown again."""
+    """Undo a dismissal so the workout is shown again.
+
+    If the person had labelled it, it comes back confirmed with its label and features (so it keeps teaching the
+    personal sport model); otherwise the dismissal is simply forgotten.
+    """
     existing = load_activity_feedback(store).get(workout_id)
     if not existing or existing.get("status") != "dismissed":
         raise ValueError(f"{workout_id} is not a dismissed workout")
+    try:
+        labelled = store.db.execute(
+            "SELECT label FROM workout_labels WHERE workout_id = ?", (workout_id,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        labelled = None
+    if labelled and labelled[0]:
+        save_activity_feedback(store, workout_id, "confirmed", label=labelled[0])
+        return {"workout_id": workout_id, "status": "restored", "label": labelled[0]}
     with store.db:
         store.db.execute(
             "DELETE FROM activity_feedback WHERE workout_id = ? AND status = 'dismissed'", (workout_id,)
