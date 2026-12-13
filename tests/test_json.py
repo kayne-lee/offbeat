@@ -172,3 +172,92 @@ def test_unreadable_database(tmp_path, capsys):
         assert code == 2 and doc["error"]["code"] == "database_error"
     assert main(["--db", str(db), "report"]) == 2
     assert capsys.readouterr().err.count("\n") == 1
+
+
+def test_read_commands_do_not_create_missing_db(tmp_path, capsys):
+    missing = tmp_path / "does_not_exist.db"
+    code, doc = run(capsys, "--db", missing, "report", "--days", 7, "--json")
+    assert code == 0 and doc["ok"] is True and doc["days"] == []
+    assert not missing.exists()
+
+    code, doc = run(capsys, "--db", missing, "report", "--days", 7, "--with-normals", "--json")
+    assert code == 0 and doc["ok"] is True and doc["days"] == [] and doc["normals"] == []
+    assert not missing.exists()
+
+    code, doc = run(capsys, "--db", missing, "day", "2026-04-01", "--json")
+    assert code == 0 and doc["ok"] is True and doc["date"] == "2026-04-01"
+    assert doc["minutes"] == [] and doc["activities"] == [] and doc["stages"]["available"] is False
+    assert isinstance(doc["sport_catalog"], list) and len(doc["sport_catalog"]) > 0
+    assert not missing.exists()
+
+    assert main(["--db", str(missing), "life", "--json"]) == 0
+    life_doc = json.loads(capsys.readouterr().out)
+    assert life_doc["health_monitor"]["available"] is True or life_doc["health_monitor"]["available"] is False
+    assert "profile" in life_doc and "sleep_coach" in life_doc
+    assert not missing.exists()
+
+
+def test_report_with_normals(tmp_path, capsys):
+    db = synced_db(tmp_path)
+    code, doc = run(capsys, "--db", db, "report", "--days", 3, "--with-normals", "--json")
+    assert code == 0 and doc["ok"] is True
+    assert set(doc) == ENVELOPE | {"days_requested", "days", "normals"}
+    assert len(doc["normals"]) == len(doc["days"]) == 3
+    assert all({"date", "source", "metrics", "flags"} <= set(n) for n in doc["normals"])
+
+
+def test_day_json_with_data_and_invalid_date(tmp_path, capsys):
+    db = synced_db(tmp_path)
+    code, rep = run(capsys, "--db", db, "report", "--days", 3, "--json")
+    target_date = rep["days"][-1]["date"]
+
+    code, doc = run(capsys, "--db", db, "day", target_date, "--json")
+    assert code == 0 and doc["ok"] is True
+    assert set(doc) == ENVELOPE | {"date", "minutes", "activities", "sport_catalog", "stages"}
+    assert doc["date"] == target_date and len(doc["minutes"]) > 0
+    assert doc["stages"]["date"] == target_date
+
+    code, err = run(capsys, "--db", db, "day", "not-a-date", "--json")
+    assert code == 2 and err["ok"] is False and err["error"]["code"] == "invalid_date"
+
+
+def test_workouts_restore_json(tmp_path, capsys):
+    db = synced_db(tmp_path)
+    wid = "strap:1790000000"
+    assert main(["--db", str(db), "workouts", "--dismiss", wid, "--json"]) == 0
+    dismissed = json.loads(capsys.readouterr().out)
+    assert dismissed["workout_id"] == wid and dismissed["status"] == "dismissed"
+
+    assert main(["--db", str(db), "workouts", "--restore", wid, "--json"]) == 0
+    restored = json.loads(capsys.readouterr().out)
+    assert restored["workout_id"] == wid and restored["status"] == "restored"
+
+
+def test_live_json_ndjson_and_error(tmp_path, capsys, monkeypatch):
+    async def fake_start_live(link, on_hr):
+        on_hr(72, [830, 845])
+        on_hr(74, [810])
+
+    async def fake_stop_live(link):
+        pass
+
+    from offbeat import cli as cli_mod
+    monkeypatch.setattr(ble, "StrapLink", FakeLink)
+    monkeypatch.setattr(cli_mod, "start_live_hr", fake_start_live)
+    monkeypatch.setattr(cli_mod, "stop_live_hr", fake_stop_live)
+
+    code = main(["--db", str(tmp_path / "t.db"), "live", "--seconds", "0.01", "--json"])
+    assert code == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert lines[0] == {"type": "state", "phase": "connecting", "running": True}
+    assert lines[1]["type"] == "state" and lines[1]["phase"] == "streaming" and lines[1]["strap_name"] == "SYNTHETIC STRAP"
+    hr_lines = [e for e in lines if e["type"] == "hr"]
+    assert len(hr_lines) == 2 and hr_lines[0]["bpm"] == 72 and hr_lines[0]["rr_ms"] == [830, 845]
+    assert lines[-1] == {"type": "state", "phase": "stopped", "running": False}
+
+    monkeypatch.setattr(ble, "StrapLink", failing_link(ble.StrapNotFound("nope")))
+    code = main(["--db", str(tmp_path / "t.db"), "live", "--seconds", "0.01", "--json"])
+    assert code == 2
+    err_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert err_lines[-1]["type"] == "state" and err_lines[-1]["phase"] == "failed"
+    assert err_lines[-1]["error"]["code"] == "strap_not_found"

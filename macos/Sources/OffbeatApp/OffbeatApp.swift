@@ -2,8 +2,15 @@ import AppKit
 import SwiftUI
 import OffbeatCore
 
+final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        OffbeatCLI.terminateActiveProcesses()
+    }
+}
+
 @main
 struct OffbeatApp: App {
+    @NSApplicationDelegateAdaptor(OffbeatAppDelegate.self) private var appDelegate
     @State private var store = AppStore()
 
     var body: some Scene {
