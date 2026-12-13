@@ -5,7 +5,7 @@ import { fmtClock, fmtDate, fmtH, isNum, niceTicks } from "../format";
 import { useReveal, useWidth } from "../hooks";
 import { PulseLoader } from "./PulseLoader";
 import { Tip } from "./Tip";
-import { Window } from "./Window";
+import { Panel } from "./Panel";
 import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
 
 type Tab = "coach" | "longevity" | "activity" | "journal" | "reports" | "profile";
@@ -509,23 +509,23 @@ export function LifeHub({
         </div>
       </div>
 
-      <div className="backdrop backdrop-dusk">
-        <Window
-          title={life ? `Offbeat Life · ${life.date}` : "Offbeat Life"}
-          right={
-            (life && fetching) || demo ? (
-              <div className="today-head-right">
-                {life && fetching && (
-                  <span className="life-refetch mono" role="status" aria-live="polite">
-                    <i className="sync-dot" />Updating…
-                  </span>
-                )}
-                {demo && <span className="source-tag mono">demo data</span>}
-              </div>
-            ) : undefined
-          }
-        >
-          <div className="window-body">
+      <Panel
+        title={life ? `Offbeat Life · ${life.date}` : "Offbeat Life"}
+        className="life-panel"
+        right={
+          (life && fetching) || demo ? (
+            <div className="today-head-right">
+              {life && fetching && (
+                <span className="life-refetch mono" role="status" aria-live="polite">
+                  <i className="sync-dot" />Updating…
+                </span>
+              )}
+              {demo && <span className="source-tag mono">demo data</span>}
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="panel-body">
             {error && <p className="life-empty">{error}</p>}
             {!life && !error && <PulseLoader label="Loading estimates..." />}
 
@@ -1191,9 +1191,8 @@ export function LifeHub({
                 </div>
               </div>
             )}
-          </div>
-        </Window>
-      </div>
+        </div>
+      </Panel>
     </section>
   );
 }

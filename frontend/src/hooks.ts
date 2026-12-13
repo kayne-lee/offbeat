@@ -331,6 +331,10 @@ export function useLive() {
         return;
       }
       setState(r);
+      if (r.error || !r.running) {
+        if (r.error) setError(r.error);
+        return;
+      }
       listen();
     } catch (e) {
       setError((e as Error).message);

@@ -5,7 +5,7 @@ import { useStoredFlag } from "../hooks";
 import { ImportDrop } from "./DataTools";
 import { PairingHelp } from "./PairingHelp";
 import { SyncProgress } from "./Strap";
-import { Window } from "./Window";
+import { Panel } from "./Panel";
 
 type Step = { key: string; title: string; done: boolean; doneText?: string; undo?: () => void; body: ReactNode; action?: ReactNode };
 
@@ -88,9 +88,8 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
 
   return (
     <section id="setup" className="wrap setup-section" aria-labelledby="setup-title">
-      <div className="backdrop">
-        <Window title="Set up your strap" className="tool setup"
-          right={<button type="button" className="btn btn-ghost btn-small" onClick={onClose}>{allDone ? "Finish" : "Close"}</button>}>
+      <Panel title="Set up your strap" className="tool setup"
+        right={<button type="button" className="btn btn-ghost btn-small" onClick={onClose}>{allDone ? "Finish" : "Close"}</button>}>
           <div className="tool-body">
             <h2 id="setup-title" className="setup-title" tabIndex={-1}>{allDone ? "You're set up." : "Five steps, about five minutes."}</h2>
             <p className="tool-lede">
@@ -142,9 +141,8 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
                 );
               })}
             </ol>
-          </div>
-        </Window>
-      </div>
+        </div>
+      </Panel>
     </section>
   );
 }
