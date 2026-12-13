@@ -55,6 +55,8 @@ uv sync                 # add --extra ml for the Hugging Face summary, or --extr
 The first time you connect, macOS asks for Bluetooth permission for your terminal app. Allow it
 (System Settings → Privacy & Security → Bluetooth).
 
+Prefer a native macOS menu bar & desktop app (macOS 14+, SwiftUI)? See [macos/README.md](macos/README.md) to build, run, or package `Offbeat-macOS.dmg`.
+
 ## Pair the strap
 
 The strap shares data only with a device it is paired with, and it talks to one device at a time.
