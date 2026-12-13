@@ -29,20 +29,20 @@
   --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --bg: #fbfbfb; --fg: #000; --body: #4d4d4d; --muted: #808080; --border: #ebebeb; --hairline: rgba(0,0,0,.06);
-  --surface: #fff; --surface-2: #f5f5f5; --titlebar: linear-gradient(#fafafa, #f2f2f2);
+  --surface: #fff; --surface-2: #f5f5f5;
   --accent: #3478f6; --green: #34c759;
   --glass: rgba(251,251,251,.72); --pill-bg: #1d1d1f; --pill-fg: #fff;
-  --window-shadow: inset 0 1px 0 #fff, 0 24px 60px -28px rgba(15,23,42,.24), 0 2px 6px rgba(15,23,42,.06);
+  --panel-shadow: 0 1px 2px rgba(15,23,42,.04), 0 12px 32px -18px rgba(15,23,42,.14);
   --term-bg: #fff; --term-fg: #1d1d1f; --term-dim: #8a8a8f; --term-ok: #1f8f3a;
   --page: 1200px; --ease: cubic-bezier(.22,1,.36,1);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: rgb(12,13,16); --fg: rgb(246,247,249); --body: #dadada; --muted: rgb(150,156,168); --border: rgb(40,43,49);
-    --hairline: rgba(255,255,255,.07); --surface: #17191d; --surface-2: rgb(26,28,32); --titlebar: linear-gradient(#26282d, #202226);
+    --hairline: rgba(255,255,255,.07); --surface: #17191d; --surface-2: rgb(26,28,32);
     --accent: #5aadff; --green: #30d158;
     --glass: rgba(12,13,16,.7); --pill-bg: #f4f4f4; --pill-fg: #000;
-    --window-shadow: inset 0 1px 0 hsla(0,0%,100%,.08), 0 24px 60px -28px rgba(0,0,0,.7), 0 2px 6px rgba(0,0,0,.3);
+    --panel-shadow: 0 1px 2px rgba(0,0,0,.28), 0 16px 36px -20px rgba(0,0,0,.6);
     --term-bg: #17191d; --term-fg: #e8e8ea; --term-dim: #7d828c; --term-ok: #30d158;
   }
 }
@@ -148,15 +148,9 @@ h2 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.1; letter-spac
 .note-box { margin-top: 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--hairline); font-size: 14.5px; color: var(--body); }
 .note-box strong { color: var(--fg); font-weight: 500; }
 
-.backdrop { position: relative; border-radius: 20px; padding: 16px; background: var(--surface-2); outline: 1px solid var(--hairline); }
-@media (min-width: 768px) { .backdrop { padding: 32px; } }
-.window { position: relative; border-radius: 14px; background: var(--term-bg); box-shadow: var(--window-shadow); outline: 1px solid var(--hairline); overflow: hidden; }
-.titlebar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 16px; background: var(--titlebar); border-bottom: 1px solid var(--border); }
-.lights { display: inline-flex; gap: 8px; }
-.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
-.lights i:nth-child(2) { background: #febc2e; }
-.lights i:nth-child(3) { background: #28c840; }
-.titlebar .title { font-family: var(--font-mono); font-size: 12.5px; color: var(--body); }
+.panel { position: relative; border-radius: 16px; background: var(--term-bg); border: 1px solid var(--border); box-shadow: var(--panel-shadow); overflow: hidden; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.panel-label { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); }
 .term { margin: 0; padding: 20px 22px 24px; font-family: var(--font-mono); font-size: 13px; line-height: 1.75; color: var(--term-fg); overflow-x: auto; white-space: pre; }
 .term .p { color: var(--term-dim); user-select: none; }
 .term .c { color: var(--term-dim); }
@@ -247,15 +241,15 @@ details[open] .pm::after { transform: rotate(0deg); }
     <dl class="specs">
       <div class="spec reveal">
         <dt>Hardware</dt>
-        <dd><strong>WHOOP 5.0 &amp; MG</strong> over Bluetooth on macOS. The strap buffers ~3 weeks of data, so syncing weekly loses nothing.</dd>
+        <dd><strong>WHOOP 5.0 &amp; MG</strong> over Bluetooth on macOS (experimental Linux / Raspberry Pi &amp; Windows). The strap buffers ~3 weeks of data, so syncing weekly loses nothing.</dd>
       </div>
       <div class="spec reveal">
         <dt>Storage</dt>
-        <dd><strong>Plain SQLite</strong> on your Mac, with CSV export and every raw optical (PPG) and motion frame kept on disk.</dd>
+        <dd><strong>Plain SQLite</strong> on your machine, with CSV, TCX &amp; Apple Health JSON export and every raw optical (PPG) and motion frame kept on disk.</dd>
       </div>
       <div class="spec reveal">
         <dt>Privacy</dt>
-        <dd><strong>Zero servers or accounts.</strong> Pure-Python scoring, bundled fonts, and read/ack-only Bluetooth commands.</dd>
+        <dd><strong>Zero servers or accounts.</strong> Pure-Python scoring, bundled fonts, and opt-in local-first integrations only when you choose them.</dd>
       </div>
     </dl>
   </section>
@@ -268,7 +262,7 @@ details[open] .pm::after { transform: rotate(0deg); }
     <div class="features">
       <article class="card reveal">
         <h3>Syncs over Bluetooth</h3>
-        <p>Downloads the strap's stored history chunk by chunk, saving to SQLite before acknowledging, so an interrupted sync loses nothing.</p>
+        <p>Downloads stored history chunk by chunk, saving to SQLite before acknowledging so an interrupted sync loses nothing, plus haptic smart alarms (<code>offbeat alarm</code>).</p>
       </article>
       <article class="card reveal">
         <h3>Personal recovery &amp; baselines</h3>
@@ -279,8 +273,8 @@ details[open] .pm::after { transform: rotate(0deg); }
         <p>30-second wake, light, deep and REM hypnograms inspired by Walch et al. (2019), trained on open PhysioNet data (ODC-By v1.0) and personalised to your sleep history.</p>
       </article>
       <article class="card reveal">
-        <h3>Everything in the browser</h3>
-        <p><code>offbeat web</code> covers day-to-day use: guided pairing, strap status, syncing, live heart rate streaming, drag-and-drop import, CSV export, and local AI summaries.</p>
+        <h3>5-view local web app</h3>
+        <p><code>offbeat web</code> organizes day-to-day use into Today, Trends, Life, Nights, and Strap &amp; Data: guided pairing, syncing, live heart rate, drag-and-drop import, exports, and local AI summaries.</p>
       </article>
       <article class="card reveal">
         <h3>Offbeat Life metrics</h3>
@@ -288,19 +282,19 @@ details[open] .pm::after { transform: rotate(0deg); }
       </article>
       <article class="card reveal">
         <h3>Built for AI agents &amp; MCP</h3>
-        <p>Ships with <code>AGENTS.md</code>, <code>offbeat doctor</code>, <code>--json</code> output, and an MCP server (<code>offbeat mcp</code>) for Claude Code, Codex, Gemini CLI and Cursor.</p>
+        <p>Ships with <code>AGENTS.md</code>, <code>offbeat doctor</code>, <code>--json</code> output, and <code>offbeat mcp</code> (plus <code>offbeat mcp config</code>) exposing daily metrics, Life, workouts, and journal to Claude, Codex, Gemini CLI, and Cursor.</p>
       </article>
       <article class="card reveal">
         <h3>Bring your WHOOP history</h3>
         <p>Drop <code>my_whoop_data_*.zip</code> in the dashboard (or run <code>offbeat import</code>) to bring in years of past nights, workouts and journal entries.</p>
       </article>
       <article class="card reveal">
-        <h3>Your data, your format</h3>
-        <p>Plain SQLite, CSV downloads (<code>daily.csv</code> and <code>seconds.csv</code>), and every raw optical (PPG) and motion frame kept so you can recompute anything later.</p>
+        <h3>Export &amp; opt-in Strava sync</h3>
+        <p>Plain SQLite, CSV, TCX workouts (<code>offbeat export --format tcx</code>), Apple Health JSON (<code>--format apple-health-json</code>), and opt-in local-first Strava upload &amp; label sync (<code>offbeat strava</code>).</p>
       </article>
       <article class="card reveal">
-        <h3>Read-only by design</h3>
-        <p>Only commands that read data or acknowledge saved history can be sent. Anything that could erase, reboot or reflash the strap is blocked in code.</p>
+        <h3>Safe by design</h3>
+        <p>Only allow-listed commands (reading data, acknowledging saved chunks, and setting the haptic alarm) can be sent. Anything that could erase, reboot, or reflash the strap is blocked in code.</p>
       </article>
     </div>
 
@@ -329,24 +323,23 @@ details[open] .pm::after { transform: rotate(0deg); }
   <section id="how" class="wrap section">
     <div class="section-head">
       <h2>Up and running in a few minutes.</h2>
-      <p class="lede">You need a Mac, Python 3.10 or newer, and <a href="https://docs.astral.sh/uv/">uv</a>. Preview the dashboard with made-up data before you even pair your strap.</p>
+      <p class="lede">You need a Mac (or experimental Linux / Windows BLE), Python 3.10 or newer, and <a href="https://docs.astral.sh/uv/">uv</a>. Preview the dashboard with made-up data before you even pair your strap.</p>
     </div>
     <div class="how">
       <ol class="steps">
         <li class="reveal"><h3>Install and preview</h3><p>Install globally with <code>uv tool install offbeat</code>, then run <code>offbeat web --demo</code> to explore the dashboard with synthetic data.</p></li>
         <li class="reveal"><h3>Pair your strap</h3><p>Run <code>offbeat web</code> and follow the built-in setup checklist (turn off phone Bluetooth, put the strap on its charger until it flashes blue, then click Check connection), or run <code>offbeat status</code>.</p></li>
-        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>) to move stored history from the strap into your local SQLite database, and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Your data</strong>.</p></li>
-        <li class="reveal"><h3>Tune to your body</h3><p>Run <code>offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Offbeat Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
+        <li class="reveal"><h3>Sync &amp; import history</h3><p>Click <strong>Sync strap</strong> (or run <code>offbeat sync</code>) to move stored history from the strap into your local SQLite database, and optionally drag-and-drop your <code>my_whoop_data_*.zip</code> export under <strong>Strap &amp; Data</strong>.</p></li>
+        <li class="reveal"><h3>Tune to your body</h3><p>Run <code>offbeat calibrate</code> to fit your personal recovery model, and fill in your local profile under <strong>Life → Profile</strong> for VO2 max, HR zones, calories and Offbeat Age.</p></li>
       </ol>
-      <div class="backdrop reveal">
-        <div class="window">
-          <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">offbeat (zsh)</span></div>
+      <div class="panel reveal">
+        <div class="panel-head"><span class="panel-label">Terminal</span></div>
 <pre class="term"><span class="p">$ </span>offbeat doctor
 <span class="ok">ok</span>   macOS &amp; Python 3.13, database writable, Bluetooth allowed
 
 <span class="p">$ </span>offbeat sync
 connected to WHOOP 5.0
-  42 chunks, 113,040 new records
+  synced up to 2026-12-07 07:12 (113,040 new records)
 <span class="ok">sync complete</span>: 113,040 new records in 96s
 
 <span class="p">$ </span>offbeat calibrate
@@ -355,7 +348,6 @@ connected to WHOOP 5.0
 <span class="p">$ </span>offbeat web
 offbeat dashboard at http://127.0.0.1:8765/  (Ctrl-C to stop)
 <span class="c"># example output</span></pre>
-        </div>
       </div>
     </div>
   </section>
@@ -369,23 +361,24 @@ offbeat dashboard at http://127.0.0.1:8765/  (Ctrl-C to stop)
       <div>
         <ol class="steps">
           <li class="reveal"><h3>Self-guiding setup</h3><p><code>AGENTS.md</code> and <code>offbeat doctor --json</code> tell any agent what is ready, what needs fixing, and how to walk you through pairing without ever risking strap data.</p></li>
-          <li class="reveal"><h3>Read-only SQL &amp; structured JSON</h3><p>Every core command supports <code>--json</code>, and the MCP server exposes your daily metrics, workouts, journal and read-only SQLite queries.</p></li>
+          <li class="reveal"><h3>Read-only SQL, Life &amp; journal tools</h3><p>Every core command supports <code>--json</code>, <code>offbeat mcp config</code> prints client snippets, and the MCP server exposes daily metrics, Offbeat Life, workouts, habit journal logging &amp; impact, and read-only SQLite queries.</p></li>
         </ol>
         <div class="note-box reveal">
           <strong>Privacy note:</strong> Offbeat itself uploads nothing. When you connect an AI agent or MCP server, whatever data that agent reads is sent to its model provider. Connect one only if you're comfortable with that, or use <code>offbeat summarize</code> with a local Hugging Face model.
         </div>
       </div>
-      <div class="backdrop reveal">
-        <div class="window">
-          <div class="titlebar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">MCP server (Claude Code)</span></div>
-<pre class="term"><span class="c"># Register Offbeat's MCP server with Claude Code (zero clone)</span>
+      <div class="panel reveal">
+        <div class="panel-head"><span class="panel-label">MCP setup &amp; JSON CLI</span></div>
+<pre class="term"><span class="c"># Print ready-to-paste config for Claude, Cursor, Codex &amp; Gemini CLI</span>
+<span class="p">$ </span>offbeat mcp config
+
+<span class="c"># Or register directly with Claude Code (zero clone)</span>
 <span class="p">$ </span>claude mcp add offbeat -- \
     uvx --from 'offbeat[mcp]' offbeat mcp
 
 <span class="c"># Or query directly from any shell / script</span>
 <span class="p">$ </span>offbeat report --days 14 --json
 <span class="p">$ </span>offbeat life --json</pre>
-        </div>
       </div>
     </div>
   </section>
@@ -403,19 +396,23 @@ offbeat dashboard at http://127.0.0.1:8765/  (Ctrl-C to stop)
       </details>
       <details>
         <summary>Do I need the terminal day to day?<i class="pm" aria-hidden="true"></i></summary>
-        <p>No. Once <code>offbeat web</code> is running, you can handle onboarding, strap status, syncing, live heart rate, WHOOP export import, CSV export, your profile, habit journal, and local summaries from the browser.</p>
+        <p>No. Once <code>offbeat web</code> is running, the 5-view dashboard (Today, Trends, Life, Nights, and Strap &amp; Data) handles onboarding, strap status, syncing, live heart rate, WHOOP export import, CSV/TCX exports, Strava sync, your profile, habit journal, and local summaries.</p>
       </details>
       <details>
         <summary>Are the scores the same as WHOOP's?<i class="pm" aria-hidden="true"></i></summary>
         <p>Close, not identical. WHOOP computes its official scores on its servers. Offbeat starts with published open formulas and lets you refit recovery (<code>offbeat calibrate</code>) and sleep-stage priors to your own WHOOP export. VO2 max, Offbeat Age, stress, and sleep stages use cited peer-reviewed methods and are clearly labelled as estimates. Offbeat is not a medical device.</p>
       </details>
       <details>
+        <summary>Can I export to Strava, Garmin, or Apple Health?<i class="pm" aria-hidden="true"></i></summary>
+        <p>Yes. Run <code>offbeat export --format tcx</code> for TCX v2 workouts with 1 Hz heart rate (Strava, Garmin, Intervals.icu), <code>offbeat export --format apple-health-json</code> with our <a href="https://github.com/kayne-lee/offbeat/blob/main/docs/apple-health-shortcut.md">Apple Shortcuts recipe</a>, or connect opt-in local-first Strava upload and label sync via <code>offbeat strava</code>.</p>
+      </details>
+      <details>
         <summary>Can it damage my strap?<i class="pm" aria-hidden="true"></i></summary>
-        <p>Offbeat only sends commands that read data or acknowledge what it has saved. Commands that erase, reboot or update the strap are refused in code. Keep in mind that the strap deletes history once it's acknowledged, which is why Offbeat saves every chunk to SQLite first.</p>
+        <p>Offbeat only sends allow-listed commands: reading data, acknowledging what it has saved, and configuring the haptic alarm (<code>offbeat alarm</code>). Commands that erase, reboot or update the strap are refused in code. Keep in mind that the strap deletes history once it's acknowledged, which is why Offbeat saves every chunk to SQLite first.</p>
       </details>
       <details>
         <summary>Does it work on Windows or Linux?<i class="pm" aria-hidden="true"></i></summary>
-        <p>It's built and tested on macOS. The Bluetooth library it uses also runs on Windows and Linux, so a fork could get there, but that's untested.</p>
+        <p>macOS is the primary tested platform. Experimental Bluetooth support is available for Linux / Raspberry Pi (BlueZ) and Windows (WinRT), with OS-aware database paths and pairing guidance in <a href="https://github.com/kayne-lee/offbeat/blob/main/docs/linux-windows-ble.md">docs/linux-windows-ble.md</a>.</p>
       </details>
       <details>
         <summary>What if WHOOP changes the firmware?<i class="pm" aria-hidden="true"></i></summary>
