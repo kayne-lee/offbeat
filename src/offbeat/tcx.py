@@ -1,4 +1,4 @@
-"""Pure-Python Garmin TCX (Training Center Database v2) XML workout exporter.
+"""Pure-Python Garmin TCX (Training Center Database v2) XML serializer & sport mapping.
 
 Produces valid TCX files accepted by Strava, Garmin Connect, and Intervals.icu with 1 Hz heart rate,
 timestamps, calories, and mapped sport types. Zero external dependencies.
@@ -11,6 +11,7 @@ import statistics
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from . import __version__
 from .activities import PersonalSportModel, load_activity_feedback
 from .fitness import detect_workouts, load_workout_labels, normalized_rhr
 from .metrics import compute_days
@@ -19,9 +20,80 @@ from .store import Sample, Store
 
 TCX_NS = "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
 XSI_NS = "http://www.w3.org/2001/XMLSchema-instance"
+TCX_SCHEMA_LOC = (
+    "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 "
+    "http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd"
+)
 
 _RUNNING_KEYWORDS = ("run", "jog", "sprint", "treadmill", "marathon")
 _BIKING_KEYWORDS = ("cycl", "bik", "spin", "peloton")
+
+# Offbeat sport label -> Strava API v3 sport_type
+_OFFBEAT_TO_STRAVA: dict[str, str] = {
+    "running": "Run",
+    "walking": "Walk",
+    "hiking": "Hike",
+    "cycling": "Ride",
+    "cycling / cardio": "Ride",
+    "spin": "VirtualRide",
+    "rowing": "Rowing",
+    "elliptical": "Elliptical",
+    "stairmaster": "StairStepper",
+    "swimming": "Swim",
+    "jumping rope": "Workout",
+    "volleyball": "Workout",
+    "basketball": "Workout",
+    "tennis": "Tennis",
+    "pickleball": "Pickleball",
+    "table tennis": "TableTennis",
+    "soccer": "Soccer",
+    "badminton": "Badminton",
+    "squash": "Squash",
+    "boxing": "Workout",
+    "martial arts": "Workout",
+    "hiit": "HighIntensityIntervalTraining",
+    "weightlifting": "WeightTraining",
+    "strength trainer": "WeightTraining",
+    "strength / functional": "WeightTraining",
+    "functional fitness": "Crossfit",
+    "crossfit": "Crossfit",
+    "climbing": "RockClimbing",
+    "yoga": "Yoga",
+    "pilates": "Pilates",
+    "stretching": "Workout",
+    "sauna": "Workout",
+    "cardio workout": "Workout",
+}
+
+# Strava sport_type / type (lowercased) -> Offbeat catalog sport name
+_STRAVA_TO_OFFBEAT: dict[str, str] = {
+    "run": "Running",
+    "trailrun": "Running",
+    "virtualrun": "Running",
+    "walk": "Walking",
+    "hike": "Hiking",
+    "ride": "Cycling",
+    "mountainbikeride": "Cycling",
+    "gravelride": "Cycling",
+    "ebikeride": "Cycling",
+    "virtualride": "Spin",
+    "rowing": "Rowing",
+    "elliptical": "Elliptical",
+    "stairstepper": "Stairmaster",
+    "swim": "Swimming",
+    "tennis": "Tennis",
+    "pickleball": "Pickleball",
+    "tabletennis": "Table Tennis",
+    "soccer": "Soccer",
+    "badminton": "Badminton",
+    "squash": "Squash",
+    "highintensityintervaltraining": "HIIT",
+    "weighttraining": "Weightlifting",
+    "crossfit": "CrossFit",
+    "rockclimbing": "Climbing",
+    "yoga": "Yoga",
+    "pilates": "Pilates",
+}
 
 
 def map_tcx_sport(label: str | None) -> str:
@@ -34,13 +106,106 @@ def map_tcx_sport(label: str | None) -> str:
     return "Other"
 
 
-def _utc_iso(unix_s: int | float) -> str:
-    return dt.datetime.fromtimestamp(unix_s, tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+map_offbeat_to_tcx_sport = map_tcx_sport
+
+
+def map_offbeat_to_strava_sport(label: str | None) -> str:
+    """Map an Offbeat sport label to a Strava API v3 sport_type."""
+    key = (label or "").strip().lower()
+    return _OFFBEAT_TO_STRAVA.get(key, "Workout")
+
+
+def map_strava_to_offbeat_sport(strava_sport: str | None) -> str:
+    """Map a Strava sport_type (or legacy type) to an Offbeat sport label."""
+    raw = (strava_sport or "").strip()
+    if not raw:
+        return "Workout"
+    key = raw.lower().replace(" ", "").replace("_", "")
+    if key in _STRAVA_TO_OFFBEAT:
+        return _STRAVA_TO_OFFBEAT[key]
+    return raw
+
+
+def _iso_utc(unix_s: int | float) -> str:
+    return dt.datetime.fromtimestamp(int(unix_s), tz=dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _slug(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (text or "workout").lower()).strip("-")
     return s[:40] or "workout"
+
+
+def build_tcx(
+    samples: list[Sample],
+    *,
+    start_ts: int,
+    end_ts: int,
+    sport: str = "Other",
+    name: str | None = None,
+    calories_kcal: int | None = None,
+    notes: str | None = None,
+    avg_hr: float | None = None,
+    max_hr: float | None = None,
+) -> str:
+    """Build a valid TrainingCenterDatabase v2 XML document from 1 Hz Offbeat samples."""
+    if end_ts <= start_ts:
+        raise ValueError("end_ts must be greater than start_ts")
+    in_span = sorted((s for s in samples if start_ts <= s.t <= end_ts), key=lambda s: s.t)
+    if not in_span:
+        raise ValueError("no biometric samples found in workout time span")
+
+    ET.register_namespace("", TCX_NS)
+    ET.register_namespace("xsi", XSI_NS)
+
+    def tag(local: str) -> str:
+        return f"{{{TCX_NS}}}{local}"
+
+    root = ET.Element(tag("TrainingCenterDatabase"), {f"{{{XSI_NS}}}schemaLocation": TCX_SCHEMA_LOC})
+    activities = ET.SubElement(root, tag("Activities"))
+    act = ET.SubElement(activities, tag("Activity"), {"Sport": map_tcx_sport(sport)})
+
+    start_iso = _iso_utc(start_ts)
+    ET.SubElement(act, tag("Id")).text = start_iso
+
+    lap = ET.SubElement(act, tag("Lap"), {"StartTime": start_iso})
+    ET.SubElement(lap, tag("TotalTimeSeconds")).text = f"{float(end_ts - start_ts):.1f}"
+    ET.SubElement(lap, tag("DistanceMeters")).text = "0.0"
+    ET.SubElement(lap, tag("Calories")).text = str(max(0, int(round(calories_kcal or 0))))
+
+    hrs = [s.hr for s in in_span if s.hr is not None and s.hr > 0]
+    eff_avg = avg_hr if avg_hr is not None else (round(statistics.fmean(hrs)) if hrs else None)
+    eff_max = max_hr if max_hr is not None else (max(hrs) if hrs else None)
+    if eff_avg is not None:
+        avg_el = ET.SubElement(lap, tag("AverageHeartRateBpm"))
+        ET.SubElement(avg_el, tag("Value")).text = str(int(round(eff_avg)))
+    if eff_max is not None:
+        max_el = ET.SubElement(lap, tag("MaximumHeartRateBpm"))
+        ET.SubElement(max_el, tag("Value")).text = str(int(round(eff_max)))
+
+    ET.SubElement(lap, tag("Intensity")).text = "Active"
+    ET.SubElement(lap, tag("TriggerMethod")).text = "Manual"
+
+    track = ET.SubElement(lap, tag("Track"))
+    seen_ts: set[int] = set()
+    for s in in_span:
+        if s.t in seen_ts:
+            continue
+        seen_ts.add(s.t)
+        tp = ET.SubElement(track, tag("Trackpoint"))
+        ET.SubElement(tp, tag("Time")).text = _iso_utc(s.t)
+        if s.hr is not None and s.hr > 0:
+            hr_el = ET.SubElement(tp, tag("HeartRateBpm"))
+            ET.SubElement(hr_el, tag("Value")).text = str(int(s.hr))
+
+    note_parts = [p for p in (name or sport, notes) if p]
+    if note_parts:
+        ET.SubElement(act, tag("Notes")).text = " - ".join(note_parts)
+
+    author = ET.SubElement(root, tag("Author"), {f"{{{XSI_NS}}}type": "Application_t"})
+    ET.SubElement(author, tag("Name")).text = f"Offbeat {__version__}"
+
+    ET.indent(root, space="  ")
+    return ET.tostring(root, encoding="unicode", xml_declaration=True) + "\n"
 
 
 def workout_to_tcx(workout: dict, samples: list[Sample]) -> str:
@@ -49,64 +214,25 @@ def workout_to_tcx(workout: dict, samples: list[Sample]) -> str:
     end_ts = workout.get("end_ts")
     if start_ts is None or end_ts is None:
         raise ValueError("TCX export requires strap workout start_ts and end_ts")
-
     label = str(workout.get("label") or "Workout")
-    sport = map_tcx_sport(label)
-    start_iso = _utc_iso(start_ts)
-    total_seconds = max(1, int(end_ts - start_ts))
-    calories = max(0, int(round(workout.get("calories_kcal") or 0)))
-
-    span = [s for s in samples if start_ts <= s.t < end_ts]
-    hrs = [s.hr for s in span if s.hr is not None and s.hr > 0]
-    avg_hr = workout.get("avg_hr") or (round(statistics.fmean(hrs)) if hrs else None)
-    max_hr = workout.get("max_hr") or (max(hrs) if hrs else None)
-
-    root = ET.Element(
-        "TrainingCenterDatabase",
-        {
-            "xmlns": TCX_NS,
-            "xmlns:xsi": XSI_NS,
-        },
-    )
-    activities = ET.SubElement(root, "Activities")
-    activity = ET.SubElement(activities, "Activity", {"Sport": sport})
-    ET.SubElement(activity, "Id").text = start_iso
-
-    lap = ET.SubElement(activity, "Lap", {"StartTime": start_iso})
-    ET.SubElement(lap, "TotalTimeSeconds").text = f"{total_seconds:.1f}"
-    ET.SubElement(lap, "DistanceMeters").text = "0.0"
-    ET.SubElement(lap, "Calories").text = str(calories)
-    if avg_hr is not None:
-        avg_el = ET.SubElement(lap, "AverageHeartRateBpm")
-        ET.SubElement(avg_el, "Value").text = str(int(round(avg_hr)))
-    if max_hr is not None:
-        max_el = ET.SubElement(lap, "MaximumHeartRateBpm")
-        ET.SubElement(max_el, "Value").text = str(int(round(max_hr)))
-    ET.SubElement(lap, "Intensity").text = "Active"
-    ET.SubElement(lap, "TriggerMethod").text = "Manual"
-
-    track = ET.SubElement(lap, "Track")
-    for s in span:
-        if s.hr is None or s.hr <= 0:
-            continue
-        tp = ET.SubElement(track, "Trackpoint")
-        ET.SubElement(tp, "Time").text = _utc_iso(s.t)
-        hr_el = ET.SubElement(tp, "HeartRateBpm")
-        ET.SubElement(hr_el, "Value").text = str(int(s.hr))
-
-    notes_parts = [label]
+    extra_notes = []
     if workout.get("strain") is not None:
-        notes_parts.append(f"Offbeat strain {workout['strain']}")
+        extra_notes.append(f"Offbeat strain {workout['strain']}")
     if workout.get("notes"):
-        notes_parts.append(str(workout["notes"]))
-    notes_parts.append("Exported by Offbeat (local WHOOP 5.0 / MG data)")
-    ET.SubElement(activity, "Notes").text = " | ".join(notes_parts)
-
-    creator = ET.SubElement(activity, "Creator", {"xsi:type": "Device_t"})
-    ET.SubElement(creator, "Name").text = "Offbeat (WHOOP 5.0 / MG)"
-
-    ET.indent(root, space="  ")
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+        extra_notes.append(str(workout["notes"]))
+    extra_notes.append("Exported by Offbeat (local WHOOP 5.0 / MG data)")
+    span = [s for s in samples if int(start_ts) <= s.t < int(end_ts)]
+    return build_tcx(
+        span,
+        start_ts=int(start_ts),
+        end_ts=int(end_ts),
+        sport=label,
+        name=label,
+        calories_kcal=workout.get("calories_kcal"),
+        notes=" | ".join(extra_notes),
+        avg_hr=workout.get("avg_hr"),
+        max_hr=workout.get("max_hr"),
+    )
 
 
 def detect_store_workouts(store: Store, days: int = 30, today: dt.date | None = None, tz=None) -> tuple[list[dict], list[Sample]]:

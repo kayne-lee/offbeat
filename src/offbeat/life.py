@@ -482,11 +482,18 @@ def build_life_overview(
     last_date = days[-1].date if days else ref_today.isoformat()
     whoop_w = imported_workouts(store, first_date, last_date, labels=labels)
     strap_dates_set = set(by_day_samples.keys())
+    from .strava import load_strava_uploads
+
+    uploads_map = load_strava_uploads(store)
     workouts = sorted(
         strap_workouts + [w for w in whoop_w if w["date"] not in strap_dates_set],
         key=lambda w: (w["date"], w.get("start") or ""),
         reverse=True,
     )
+    for w in workouts:
+        up = uploads_map.get(w["id"])
+        w["strava_uploaded"] = up is not None
+        w["strava_activity_id"] = up["strava_activity_id"] if up else None
 
     # Daily zones & calories across recent 30 days.
     whoop_cals = whoop_cycle_calories(store)

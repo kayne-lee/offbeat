@@ -559,6 +559,121 @@ def _schedule(args) -> int:
     return 0
 
 
+def _strava(args) -> int:
+    import os
+    from .strava import (
+        StravaClient,
+        StravaDuplicateError,
+        StravaError,
+        load_strava_auth,
+        run_local_oauth,
+        strap_workouts,
+        strava_status,
+    )
+
+    with Store(args.db) as store:
+        client = StravaClient(store)
+        try:
+            if args.action == "status":
+                st = strava_status(store)
+                if args.json:
+                    emit(document("strava", action="status", **st))
+                elif st["connected"]:
+                    who = st["athlete_name"] or f"athlete #{st['athlete_id']}"
+                    print(f"Strava: connected as {who} (client_id {st['client_id']}, {st['uploaded_count']} uploaded)")
+                else:
+                    print("Strava: not connected (opt-in; run `offbeat strava auth --client-id ID --client-secret SECRET`)")
+                return 0
+
+            if args.action == "disconnect":
+                res = client.disconnect(revoke=not args.no_revoke)
+                if args.json:
+                    emit(document("strava", action="disconnect", **res))
+                else:
+                    print("Strava disconnected and local tokens removed." if res["disconnected"] else "Strava was not connected.")
+                return 0
+
+            if args.action == "auth":
+                existing = load_strava_auth(store) or {}
+                cid = (args.client_id or os.environ.get("STRAVA_CLIENT_ID") or existing.get("client_id") or "").strip()
+                csec = (args.client_secret or os.environ.get("STRAVA_CLIENT_SECRET") or existing.get("client_secret") or "").strip()
+                if not cid or not csec:
+                    return _fail(
+                        args,
+                        "missing_credentials",
+                        "pass --client-id and --client-secret (or set STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET) from https://www.strava.com/settings/api",
+                    )
+                if args.code:
+                    st = client.exchange_code(cid, csec, args.code)
+                else:
+                    def _show_url(url: str) -> None:
+                        if not args.json:
+                            print(f"Open in browser to authorize Strava:\n  {url}", flush=True)
+                    st = run_local_oauth(
+                        client,
+                        client_id=cid,
+                        client_secret=csec,
+                        port=args.port,
+                        timeout=args.timeout,
+                        open_browser=not args.no_open,
+                        on_url=_show_url,
+                    )
+                if args.json:
+                    emit(document("strava", action="auth", **st))
+                else:
+                    who = st.get("athlete_name") or f"athlete #{st.get('athlete_id')}"
+                    print(f"Connected to Strava as {who}.")
+                return 0
+
+            if args.action == "upload":
+                workouts = strap_workouts(store, days=args.days, workout_id=args.workout_id)
+                if args.workout_id:
+                    targets = [w for w in workouts if w["id"] == args.workout_id]
+                    if not targets:
+                        return _fail(args, "workout_not_found", f"strap workout {args.workout_id!r} not found")
+                else:
+                    cutoff = (dt.date.today() - dt.timedelta(days=max(1, args.days) - 1)).isoformat()
+                    targets = [w for w in workouts if w["date"] >= cutoff]
+
+                uploaded: list[dict] = []
+                skipped: list[dict] = []
+                for w in targets:
+                    try:
+                        uploaded.append(client.upload_workout(w, force=args.force))
+                    except StravaDuplicateError as e:
+                        if args.workout_id:
+                            return _fail(args, e.code, str(e))
+                        skipped.append({"workout_id": w["id"], "reason": "already_uploaded", **e.upload})
+                if args.json:
+                    emit(document("strava", action="upload", uploaded=uploaded, skipped=skipped))
+                else:
+                    if not targets:
+                        print(f"No strap workouts found in the last {args.days} days.")
+                    else:
+                        print(f"Uploaded {len(uploaded)} workout(s) to Strava ({len(skipped)} skipped as already uploaded).")
+                        for u in uploaded:
+                            print(f"  {u['workout_id']} -> upload {u.get('strava_upload_id') or '-'} ({u.get('sport') or '-'})")
+                return 0
+
+            if args.action == "pull-labels":
+                res = client.pull_labels(days=args.days, min_overlap=args.min_overlap, dry_run=args.dry_run)
+                if args.json:
+                    emit(document("strava", action="pull-labels", **res))
+                else:
+                    verb = "Would update" if res["dry_run"] else "Updated"
+                    print(
+                        f"Matched {res['matched']} of {res['offbeat_workouts']} Offbeat workout(s) "
+                        f"against {res['strava_activities']} Strava activit(ies). {verb} {res['matched']}."
+                    )
+                    for m in res["matches"]:
+                        print(f"  {m['date']} {m['workout_id']}: {m['previous_label']} -> {m['offbeat_label']} (overlap {m['overlap']:.0%})")
+                return 0
+        except (StravaError, ValueError) as e:
+            code = getattr(e, "code", "strava_error")
+            return _fail(args, code, str(e))
+    return 0
+
+
 def _add_agent_arguments(sub) -> None:
     """--json, non-interactive time limits, and the doctor and mcp commands."""
     for name in ("sync", "status", "report", "import"):
@@ -718,6 +833,32 @@ def main(argv: list[str] | None = None) -> int:
     cl.add_argument("--notes", default=None)
     cl.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("strava", help="opt-in Strava integration (local OAuth2, TCX upload, and label sync)")
+    stsub = p.add_subparsers(dest="action", required=True)
+    sa = stsub.add_parser("auth", help="authorize your own Strava API app via local loopback callback")
+    sa.add_argument("--client-id", default=None, help="Strava API Client ID (or STRAVA_CLIENT_ID env var)")
+    sa.add_argument("--client-secret", default=None, help="Strava API Client Secret (or STRAVA_CLIENT_SECRET env var)")
+    sa.add_argument("--port", type=int, default=0, help="local callback port on 127.0.0.1 (default: auto)")
+    sa.add_argument("--timeout", type=float, default=180, help="seconds to wait for OAuth callback (default: 180)")
+    sa.add_argument("--no-open", action="store_true", help="print the authorize URL without opening a browser")
+    sa.add_argument("--code", default=None, help="exchange an authorization code directly (non-interactive)")
+    sa.add_argument("--json", action="store_true")
+    sst = stsub.add_parser("status", help="show local Strava connection status and upload count")
+    sst.add_argument("--json", action="store_true")
+    sd = stsub.add_parser("disconnect", help="revoke and remove stored Strava tokens from local SQLite")
+    sd.add_argument("--no-revoke", action="store_true", help="only remove local tokens without calling Strava")
+    sd.add_argument("--json", action="store_true")
+    supl = stsub.add_parser("upload", help="upload strap workout(s) as TCX to Strava (deduplicated)")
+    supl.add_argument("--workout-id", default=None, help="specific strap workout ID to upload (e.g. strap:1700000000)")
+    supl.add_argument("--days", type=int, default=7, help="upload strap workouts from the last N days (default: 7)")
+    supl.add_argument("--force", action="store_true", help="re-upload even if already recorded in local SQLite")
+    supl.add_argument("--json", action="store_true")
+    spl = stsub.add_parser("pull-labels", help="match Strava activities by time overlap to confirm/relabel Offbeat workouts")
+    spl.add_argument("--days", type=int, default=30, help="lookback window in days (default: 30)")
+    spl.add_argument("--min-overlap", type=float, default=0.5, help="minimum IoU overlap ratio 0..1 (default: 0.5)")
+    spl.add_argument("--dry-run", action="store_true", help="show matches without modifying local labels")
+    spl.add_argument("--json", action="store_true")
+
     _add_agent_arguments(sub)
     args = ap.parse_args(argv)
     if not args.cmd:
@@ -761,7 +902,8 @@ def _run(args) -> int:
         return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,
                 "journal": cmd_journal, "cycle": cmd_cycle}[args.cmd](args)
     return {"report": _report, "export": _export, "backup": _backup, "schedule": _schedule, "summarize": _summarize,
-            "web": _web, "import": _import, "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp}[args.cmd](args)
+            "web": _web, "import": _import, "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp,
+            "strava": _strava}[args.cmd](args)
 
 
 if __name__ == "__main__":

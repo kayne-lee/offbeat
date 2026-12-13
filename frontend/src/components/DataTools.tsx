@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type DragEvent } from "react";
-import { api, type ImportResult, type Info, type RecoveryModelInfo } from "../api";
+import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { api, type ImportResult, type Info, type RecoveryModelInfo, type StravaStatus } from "../api";
 import { addDays, fmtBytes, fmtDate, isNum, isoDate } from "../format";
 import { useElapsed, useSummaryJob } from "../hooks";
 import { RANGES } from "./Trends";
@@ -188,6 +188,132 @@ function SummaryWindow({ demo }: { demo: boolean }) {
   );
 }
 
+function StravaWindow({ demo, onChanged }: { demo: boolean; onChanged: () => void }) {
+  const [status, setStatus] = useState<StravaStatus | null>(null);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const load = () => {
+    api.stravaStatus().then(
+      (s) => {
+        setStatus(s);
+        if (s.client_id && !clientId) setClientId(s.client_id);
+      },
+      (e: Error) => setError(e.message),
+    );
+  };
+
+  useEffect(() => { load(); }, [demo]);
+
+  async function handleConnect(ev: FormEvent) {
+    ev.preventDefault();
+    if (!clientId.trim() || !clientSecret.trim()) return;
+    setBusy("Connecting…");
+    setError(null);
+    setNote(null);
+    try {
+      const res = await api.stravaStartAuth(clientId.trim(), clientSecret.trim());
+      if (res.error) throw new Error(res.error);
+      window.location.assign(res.authorize_url);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(null);
+    }
+  }
+
+  async function handlePullLabels() {
+    setBusy("Syncing labels…");
+    setError(null);
+    setNote(null);
+    try {
+      const res = await api.stravaPullLabels(30);
+      if (res.error) throw new Error(res.error);
+      setNote(`Matched ${res.matched} workout(s) from ${res.strava_activities} Strava activities.`);
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleDisconnect() {
+    setBusy("Disconnecting…");
+    setError(null);
+    setNote(null);
+    try {
+      const res = await api.stravaDisconnect();
+      if (res.error) throw new Error(res.error);
+      setStatus(res);
+      setClientSecret("");
+      setNote("Disconnected and removed local tokens.");
+      onChanged();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Window title="Strava (opt-in)" className="tool">
+      <div className="tool-body">
+        <p className="tool-lede">
+          Upload strap workouts as TCX or pull activity labels using your own Strava API app. Tokens stay in local
+          SQLite; nothing uploads automatically.
+        </p>
+        {demo ? (
+          <p className="muted small">Strava integration is disabled in demo mode.</p>
+        ) : status?.connected ? (
+          <>
+            <dl className="kv-list">
+              <div><dt className="label">Account</dt><dd>{status.athlete_name ?? `Athlete #${status.athlete_id ?? "-"}`}</dd></div>
+              <div><dt className="label">Client ID</dt><dd className="mono">{status.client_id ?? "-"}</dd></div>
+              <div><dt className="label">Uploaded</dt><dd className="mono">{status.uploaded_count} workout{status.uploaded_count === 1 ? "" : "s"}</dd></div>
+            </dl>
+            <div className="actions">
+              <button type="button" className="btn btn-dark" disabled={!!busy} onClick={handlePullLabels}>
+                {busy === "Syncing labels…" ? busy : "Pull labels (30d)"}
+              </button>
+              <button type="button" className="btn btn-ghost" disabled={!!busy} onClick={handleDisconnect}>
+                {busy === "Disconnecting…" ? busy : "Disconnect"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <form onSubmit={handleConnect} className="tool-body" style={{ padding: 0, gap: 10 }}>
+            <div className="date-row">
+              <label className="field">
+                <span className="label">Client ID</span>
+                <input type="text" value={clientId} onChange={(e) => setClientId(e.target.value)}
+                  placeholder="From strava.com/settings/api" required disabled={!!busy} />
+              </label>
+              <label className="field">
+                <span className="label">Client Secret</span>
+                <input type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)}
+                  placeholder="Stored locally only" required disabled={!!busy} />
+              </label>
+            </div>
+            <div className="actions">
+              <button type="submit" className="btn btn-dark" disabled={!!busy || !clientId.trim() || !clientSecret.trim()}>
+                {busy ?? "Connect Strava"}
+              </button>
+            </div>
+            <p className="muted small">
+              Set Authorization Callback Domain to <span className="mono">127.0.0.1</span> in your Strava API app.
+            </p>
+          </form>
+        )}
+        {note && <p className="small" role="status">{note}</p>}
+        {error && <p className="error-text small" role="alert">{error}</p>}
+      </div>
+    </Window>
+  );
+}
+
 function RecoveryModelRow({ model }: { model: RecoveryModelInfo | null }) {
   if (!model) return null;
   const personal = model.model === "personal";
@@ -292,6 +418,7 @@ export function DataTools({ demo, info, recoveryModel, onImported, defaultDays, 
           </Window>
           <ExportWindow demo={demo} />
           <SummaryWindow demo={demo} />
+          <StravaWindow demo={demo} onChanged={onImported} />
           <SettingsWindow info={info} recoveryModel={recoveryModel} defaultDays={defaultDays} setDefaultDays={setDefaultDays} onSetup={onSetup} />
         </div>
       </div>

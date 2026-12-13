@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import datetime as dt
+import html
 import json
 import logging
 import mimetypes
 import queue
+import secrets
 import statistics
 import threading
 import time
@@ -39,6 +41,17 @@ from ..personal_recovery import load_recovery_model, recovery_model_stamp
 from ..profile import load_profile, profile_stamp, update_profile
 from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
+from ..strava import (
+    StravaClient,
+    StravaDuplicateError,
+    StravaError,
+    build_authorize_url,
+    default_transport,
+    load_strava_uploads,
+    strap_workouts,
+    strava_status as get_strava_status,
+    strava_uploads_stamp,
+)
 from . import demo
 from .jobs import AlarmJob, LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_link  # noqa: F401  (SyncJob: re-export)
 
@@ -53,6 +66,7 @@ POST_ROUTES = {
     "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
     "/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle",
     "/api/alarm",
+    "/api/strava/config", "/api/strava/disconnect", "/api/strava/upload", "/api/strava/pull-labels",
 }
 ML_MISSING = (
     "The written summary needs the ml extra. Stop the dashboard, install with "
@@ -62,7 +76,7 @@ ML_MISSING = (
 
 class App:
     def __init__(self, db: str, demo_mode: bool, link_factory=default_link, summarizer=None,
-                 ml_available=None) -> None:
+                 ml_available=None, strava_transport=default_transport) -> None:
         self.db = db
         self.demo = demo_mode
         self.gate = StrapGate()  # one strap operation (sync, status, live) at a time
@@ -71,6 +85,8 @@ class App:
         self.live = LiveJob(self.gate, link_factory, demo_mode)
         self.alarm = AlarmJob(self.gate, link_factory, demo_mode)
         self.summarizer = SummaryJob(self.days_for_summary, ml_available, summarizer)
+        self._strava_transport = strava_transport
+        self._strava_states: dict[str, tuple[str, str, float]] = {}
         self._cache: dict = {}
         self._life_cache: dict = {}
         self._cache_lock = threading.Lock()
@@ -184,6 +200,11 @@ class App:
                     personal=PersonalSportModel.from_store(store),
                     feedback=load_activity_feedback(store),
                 )
+                uploads_map = load_strava_uploads(store)
+                for act in activities:
+                    up = uploads_map.get(act["id"])
+                    act["strava_uploaded"] = up is not None
+                    act["strava_activity_id"] = up["strava_activity_id"] if up else None
         finally:
             store.close()
         minutes = day_minute_series(samples, d, tz, personal_priors=priors)
@@ -261,6 +282,7 @@ class App:
                 workout_labels_stamp(store),
                 activity_feedback_stamp(store),
                 cycle_logs_stamp(store),
+                strava_uploads_stamp(store),
             )
             with self._cache_lock:
                 hit = self._life_cache.get(key)
@@ -368,6 +390,94 @@ class App:
         try:
             res = log_period_start(store, start_date, body.get("notes"))
             self._invalidate_life_cache()
+            return res
+        finally:
+            store.close()
+
+    def strava_status(self) -> dict:
+        if self.demo:
+            return {
+                "demo": True, "connected": False, "configured": False,
+                "client_id": None, "athlete_id": None, "athlete_name": None,
+                "scope": None, "expires_at": None, "uploaded_count": 0,
+            }
+        store = Store(self.db)
+        try:
+            return {"demo": False, **get_strava_status(store)}
+        finally:
+            store.close()
+
+    def strava_start_auth(self, body: dict, redirect_uri: str) -> dict:
+        cid = str(body.get("client_id") or "").strip()
+        csec = str(body.get("client_secret") or "").strip()
+        if not cid or not csec:
+            raise ValueError("client_id and client_secret are required")
+        store = Store(self.db)
+        try:
+            st = get_strava_status(store)
+        finally:
+            store.close()
+        now = time.time()
+        state = secrets.token_urlsafe(24)
+        with self._cache_lock:
+            self._strava_states = {k: v for k, v in self._strava_states.items() if now - v[2] < 900}
+            self._strava_states[state] = (cid, csec, now)
+        return {
+            "authorize_url": build_authorize_url(cid, redirect_uri, state),
+            "redirect_uri": redirect_uri,
+            "status": st,
+        }
+
+    def strava_complete_auth(self, state: str, code: str, scope: str | None = None) -> dict:
+        with self._cache_lock:
+            entry = self._strava_states.pop(state, None)
+        if not entry or time.time() - entry[2] >= 900:
+            raise ValueError("Invalid or expired OAuth state. Try connecting again from Offbeat.")
+        cid, csec, _ = entry
+        store = Store(self.db)
+        try:
+            client = StravaClient(store, transport=self._strava_transport)
+            return client.exchange_code(cid, csec, code, scope=scope)
+        finally:
+            store.close()
+
+    def strava_disconnect(self) -> dict:
+        store = Store(self.db)
+        try:
+            client = StravaClient(store, transport=self._strava_transport)
+            return client.disconnect()
+        finally:
+            store.close()
+
+    def strava_upload(self, body: dict) -> dict:
+        wid = str(body.get("workout_id") or "").strip()
+        if not wid:
+            raise ValueError("workout_id is required")
+        days = max(7, min(MAX_DAYS, int(body.get("days", 30))))
+        force = bool(body.get("force", False))
+        store = Store(self.db)
+        try:
+            workouts = strap_workouts(store, days=days, workout_id=wid)
+            target = next((w for w in workouts if w["id"] == wid), None)
+            if target is None:
+                raise ValueError(f"Strap workout {wid!r} not found.")
+            client = StravaClient(store, transport=self._strava_transport)
+            res = client.upload_workout(target, force=force)
+            self._invalidate_life_cache()
+            return res
+        finally:
+            store.close()
+
+    def strava_pull_labels(self, body: dict) -> dict:
+        days = max(1, min(MAX_DAYS, int(body.get("days", 30))))
+        min_overlap = float(body.get("min_overlap", 0.5))
+        dry_run = bool(body.get("dry_run", False))
+        store = Store(self.db)
+        try:
+            client = StravaClient(store, transport=self._strava_transport)
+            res = client.pull_labels(days=days, min_overlap=min_overlap, dry_run=dry_run)
+            if not dry_run:
+                self._invalidate_life_cache()
             return res
         finally:
             store.close()
@@ -519,6 +629,10 @@ def _handler(app: App):
                     return self._json(app.alarm.snapshot())
                 if url.path == "/api/summarize":
                     return self._json(app.summarizer.snapshot())
+                if url.path == "/api/strava/status":
+                    return self._json(app.strava_status())
+                if url.path == "/api/strava/callback":
+                    return self._strava_callback(q)
                 if url.path == "/api/live/events":
                     return self._live_events()
                 if url.path == "/api/export":
@@ -662,7 +776,8 @@ def _handler(app: App):
                     return self._json({"error": "days must be a number"}, 400)
                 started = app.summarizer.start(n)
                 return self._json(app.summarizer.snapshot(), 202 if started else 409)
-            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle"):
+            if path in ("/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle",
+                        "/api/strava/config", "/api/strava/disconnect", "/api/strava/upload", "/api/strava/pull-labels"):
                 if app.demo:
                     return self._json({"error": "Edits are off in demo mode."}, 409)
                 try:
@@ -676,8 +791,50 @@ def _handler(app: App):
                         return self._json(app.workout_feedback_post(body))
                     if path == "/api/cycle":
                         return self._json(app.cycle_post(body))
+                    if path == "/api/strava/config":
+                        host_hdr = self.headers.get("Host") or f"127.0.0.1:{self.server.server_address[1]}"
+                        return self._json(app.strava_start_auth(body, f"http://{host_hdr}/api/strava/callback"))
+                    if path == "/api/strava/disconnect":
+                        return self._json(app.strava_disconnect())
+                    if path == "/api/strava/upload":
+                        return self._json(app.strava_upload(body))
+                    if path == "/api/strava/pull-labels":
+                        return self._json(app.strava_pull_labels(body))
+                except StravaDuplicateError as e:
+                    return self._json({"error": str(e), "code": e.code, "upload": e.upload}, 409)
+                except StravaError as e:
+                    return self._json({"error": str(e), "code": e.code}, 502 if (e.status or 0) >= 500 else 400)
                 except (KeyError, ValueError) as e:
                     return self._json({"error": str(e)}, 400)
+
+        def _strava_callback(self, q: dict) -> None:
+            if app.demo:
+                return self._text("Strava is off in demo mode.", 409)
+            err = q.get("error", [None])[0]
+            state = q.get("state", [None])[0] or ""
+            code = q.get("code", [None])[0] or ""
+            scope = q.get("scope", [None])[0]
+            if err:
+                body = f"<!doctype html><html><body><h1>Strava authorization cancelled</h1><p>{html.escape(err)}</p><p><a href='/#data'>Return to Offbeat</a></p></body></html>".encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self._security_headers()
+                return self._write_body(body)
+            try:
+                app.strava_complete_auth(state, code, scope=scope)
+            except (StravaError, ValueError) as e:
+                body = f"<!doctype html><html><body><h1>Strava connection failed</h1><p>{html.escape(str(e))}</p><p><a href='/#data'>Return to Offbeat</a></p></body></html>".encode("utf-8")
+                self.send_response(400)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self._security_headers()
+                return self._write_body(body)
+            self.send_response(302)
+            self.send_header("Location", "/#data")
+            self.send_header("Content-Length", "0")
+            self._security_headers()
+            self._write_body(b"")
 
         def _import(self) -> None:
             from .upload import UploadError, check_request, import_upload, receive

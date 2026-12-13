@@ -137,7 +137,9 @@ def day_detail(db: str | Path, date: str, step_minutes: int = 1) -> dict:
     }
 
 
-def _authorize(action: int, *_) -> int:
+def _authorize(action: int, arg1: str | None = None, *_) -> int:
+    if action == sqlite3.SQLITE_READ and (arg1 or "").lower() == "strava_auth":
+        return sqlite3.SQLITE_DENY
     allowed = (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
                getattr(sqlite3, "SQLITE_RECURSIVE", 33))
     return sqlite3.SQLITE_OK if action in allowed else sqlite3.SQLITE_DENY

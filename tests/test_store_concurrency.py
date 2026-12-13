@@ -85,6 +85,8 @@ FEATURE_TABLES = {
     "cycle_logs",
     "recovery_model",
     "activity_feedback",
+    "strava_auth",
+    "strava_uploads",
 }
 
 
@@ -123,9 +125,9 @@ def test_schema_migration_from_v2_adds_all_feature_tables(tmp_path):
     finally:
         con.close()
 
-    # Opening Store read-write migrates once to SCHEMA_VERSION (3) and creates all feature tables
+    # Opening Store read-write migrates once to SCHEMA_VERSION (4) and creates all feature tables
     with Store(db) as store:
-        assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
+        assert store.db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
         tables = {n for (n,) in store.db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         assert FEATURE_TABLES.issubset(tables)
 

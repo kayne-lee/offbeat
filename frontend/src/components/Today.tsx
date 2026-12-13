@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, type Day, type DetectedActivity, type NormalDay, type NormalMetric, type RecoveryModelInfo, type Summary } from "../api";
 import { fmtH, fmtLong, fmtNum, hasData, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
 import { useDayMinutes, useStages } from "../hooks";
@@ -89,7 +89,29 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<DismissedWorkout | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [stravaConnected, setStravaConnected] = useState(false);
+  const [stravaError, setStravaError] = useState<string | null>(null);
   const [shareState, setShareState] = useState<"idle" | "saving" | "saved">("idle");
+
+  useEffect(() => {
+    if (summary.demo) return;
+    api.stravaStatus().then((s) => setStravaConnected(s.connected), () => setStravaConnected(false));
+  }, [summary.demo, reloadKey]);
+
+  const sendToStrava = async (act: DetectedActivity) => {
+    if (summary.demo) return;
+    setBusyId(act.id);
+    setStravaError(null);
+    try {
+      const res = await api.stravaUpload(act.id);
+      if (res.error) throw new Error(res.error);
+      refreshDay();
+    } catch (e) {
+      setStravaError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleShareCard = async () => {
     if (!day || shareState === "saving") return;
@@ -222,6 +244,7 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
             </div>
             <HeartRateChart date={day?.date ?? null} reloadKey={reloadKey} imported={day?.source === "whoop"} activities={activities} />
             <UndoDismiss item={dismissed} busy={undoBusy} onUndo={undoDismiss} onClose={() => setDismissed(null)} />
+            {stravaError && <p className="error-text small" role="alert">{stravaError}</p>}
             {activities.length > 0 && (
               <div className="today-activities">
                 {activities.map((a) => {
@@ -261,6 +284,22 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
                               <option value="" disabled>Switch sport…</option>
                               {sportCatalog.map((s) => <option key={s} value={s}>{s}</option>)}
                             </select>
+                          )}
+                          {a.source === "strap" && a.strava_uploaded && (
+                            a.strava_activity_id ? (
+                              <a className="activity-pill" href={`https://www.strava.com/activities/${a.strava_activity_id}`}
+                                target="_blank" rel="noreferrer">
+                                Sent to Strava
+                              </a>
+                            ) : (
+                              <span className="activity-pill">Sent to Strava</span>
+                            )
+                          )}
+                          {a.source === "strap" && !a.strava_uploaded && stravaConnected && (
+                            <button type="button" className="activity-pill" disabled={busyId === a.id}
+                              onClick={() => sendToStrava(a)}>
+                              Send to Strava
+                            </button>
                           )}
                           <button type="button" className="activity-pill" disabled={busyId === a.id}
                             onClick={() => sendFeedback(a, "dismiss")} title="Hide false positive">
