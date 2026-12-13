@@ -3,6 +3,7 @@ import OffbeatCore
 
 struct StrapSyncView: View {
     @Bindable var store: AppStore
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         OffbeatPageContainer {
@@ -79,6 +80,7 @@ struct StrapSyncView: View {
                             if store.isSyncing {
                                 ProgressView()
                                     .controlSize(.small)
+                                    .colorScheme(colorScheme == .dark ? .light : .dark)
                             }
                             Text(store.isSyncing ? "Syncing…" : "Sync now")
                         }

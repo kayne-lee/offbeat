@@ -101,8 +101,8 @@ public final class AppStore {
     public var selectedSection: AppSection = .today
     public var trendRange: TrendRange = .month
     public var nightFilter: NightFilter = .all
-    public var selectedNightDate: String?
     public var selectedDayDate: String?
+    public var selectedNightDate: String? { activeDay?.date }
 
     // Data
     public var status: StatusDocument?
@@ -200,12 +200,10 @@ public final class AppStore {
         let next = idx + delta
         guard days.indices.contains(next) else { return }
         selectedDayDate = days[next].date
-        selectedNightDate = days[next].date
     }
 
     public func openDay(_ date: String) {
         selectedDayDate = date
-        selectedNightDate = date
         selectedSection = .today
     }
 
@@ -333,9 +331,6 @@ public final class AppStore {
             self.life = fetchedLife
             self.lastError = nil
             self.lastRefreshed = Date()
-            if selectedNightDate == nil {
-                selectedNightDate = latestDay?.date
-            }
         } catch {
             if demoMode { return }
             if autoFallbackToDemo {
@@ -405,9 +400,6 @@ public final class AppStore {
         life = bundle.life
         lastError = nil
         lastRefreshed = referenceDate
-        if selectedNightDate == nil {
-            selectedNightDate = latestDay?.date
-        }
     }
 
     private func rescheduleAutoSync() {

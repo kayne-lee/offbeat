@@ -26,6 +26,7 @@ struct MainWindowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(OffbeatTheme.bg.ignoresSafeArea())
+        .background(WindowDragAccessor())
     }
 
     // MARK: - Sticky Top Header (matches Header.tsx)

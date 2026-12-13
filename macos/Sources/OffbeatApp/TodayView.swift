@@ -363,15 +363,15 @@ struct TodayView: View {
                     .foregroundStyle(OffbeatTheme.muted)
             }
 
+            let activeSegments = segments.filter { ($0.mins / total) > 0.002 }
             GeometryReader { geo in
-                HStack(spacing: 1.5) {
-                    ForEach(segments, id: \.label) { seg in
-                        let frac = seg.mins / total
-                        if frac > 0.002 {
-                            Rectangle()
-                                .fill(seg.color)
-                                .frame(width: max(2, geo.size.width * frac))
-                        }
+                let spacing: CGFloat = 1.5
+                let availableWidth = max(0, geo.size.width - CGFloat(max(0, activeSegments.count - 1)) * spacing)
+                HStack(spacing: spacing) {
+                    ForEach(activeSegments, id: \.label) { seg in
+                        Rectangle()
+                            .fill(seg.color)
+                            .frame(width: max(2, availableWidth * (seg.mins / total)))
                     }
                 }
             }

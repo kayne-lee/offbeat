@@ -5,6 +5,7 @@ import OffbeatCore
 struct MenuBarView: View {
     @Bindable var store: AppStore
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -99,6 +100,7 @@ struct MenuBarView: View {
                         if store.isSyncing {
                             ProgressView()
                                 .controlSize(.small)
+                                .colorScheme(colorScheme == .dark ? .light : .dark)
                         } else {
                             Circle()
                                 .fill(store.demoMode ? OffbeatTheme.muted : OffbeatTheme.green)

@@ -388,3 +388,16 @@ struct OffbeatEmptyState: View {
         .padding(.top, 24)
     }
 }
+
+/// Enables dragging the hidden-titlebar window from anywhere on its header/background.
+struct WindowDragAccessor: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { DragEnablingView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class DragEnablingView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.isMovableByWindowBackground = true
+        }
+    }
+}
