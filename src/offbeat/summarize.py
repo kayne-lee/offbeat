@@ -60,7 +60,7 @@ def build_prompt(
                 if entry.get("unusual"):
                     spec = BY_KEY.get(key)
                     label = spec.label if spec else key
-                    unit = f" {spec.unit}" if (spec and spec.unit) else ""
+                    unit = f" {spec.unit}" if (spec and spec.unit and spec.scale != "clock") else ""
                     base = entry.get("baseline")
                     base_str = f", normal {base}{unit}" if base is not None else ""
                     flag_lines.append(f"- {date}: {label} {entry['value']}{unit} ({entry.get('note') or 'unusual'}{base_str})")

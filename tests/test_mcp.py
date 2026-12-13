@@ -248,6 +248,8 @@ def test_life_workouts_journal_and_period_tools(tmp_path):
 
     wk = ok(db, "get_workouts", {"days": 30})
     assert wk["days"] == 30 and any(w["label"] == "Running" and w["date"] == two_days_ago for w in wk["workouts"])
+    wk_short = ok(db, "get_workouts", {"days": 1})
+    assert wk_short["days"] == 1 and not any(w["date"] == two_days_ago for w in wk_short["workouts"])
 
     weekly = ok(db, "get_period_report", {"period": "weekly"})
     monthly = ok(db, "get_period_report", {"period": "monthly"})

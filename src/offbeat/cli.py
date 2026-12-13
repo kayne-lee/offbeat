@@ -288,14 +288,16 @@ def _doctor(args) -> int:
 
 def _resolve_mcp_command(db: str | Path) -> tuple[str, list[str]]:
     """Resolve the executable and args for launching `offbeat mcp` from external AI clients."""
-    sibling = Path(sys.executable).parent / "offbeat"
+    py_exe = os.path.abspath(sys.executable)
+    sibling = Path(py_exe).parent / "offbeat"
     if sibling.is_file() and os.access(sibling, os.X_OK):
-        command, base_args = str(sibling.resolve()), []
+        command, base_args = os.path.abspath(sibling), []
     elif (which := shutil.which("offbeat")):
-        command, base_args = str(Path(which).resolve()), []
+        command, base_args = os.path.abspath(which), []
     else:
-        command, base_args = str(Path(sys.executable).resolve()), ["-m", "offbeat.cli"]
-    db_args = ["--db", str(Path(db).expanduser().resolve())] if Path(db).expanduser() != DEFAULT_DB else []
+        command, base_args = py_exe, ["-m", "offbeat.cli"]
+    resolved_db = Path(db).expanduser().resolve()
+    db_args = ["--db", str(resolved_db)] if resolved_db != DEFAULT_DB.expanduser().resolve() else []
     return command, [*base_args, *db_args, "mcp"]
 
 

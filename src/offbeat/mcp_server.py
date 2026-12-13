@@ -224,9 +224,10 @@ def build_server(db: str | Path) -> MCPServer:
             return _reply({"days": n, "workouts": [], "note": NO_DATA})
 
         def _load():
+            cutoff = (dt.date.today() - dt.timedelta(days=n - 1)).isoformat()
             with Store(db, readonly=True) as store:
                 ov = build_life_overview(store, days_count=n)
-                return {"days": n, "workouts": ov["workouts"]}
+                return {"days": n, "workouts": [w for w in ov["workouts"] if (w.get("date") or "") >= cutoff]}
 
         return _reply(read(_load))
 
