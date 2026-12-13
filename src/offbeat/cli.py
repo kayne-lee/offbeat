@@ -42,6 +42,8 @@ def _fail(args, code: str, message: str) -> int:
                 pass  # an unreadable database is then the error itself
         elif args.cmd == "schedule":
             extra["action"] = getattr(args, "action", None)
+        elif args.cmd == "alarm":
+            extra["action"] = getattr(args, "action", None)
         emit(document(args.cmd, (code, message), **extra))
     else:
         print(f"offbeat: {message}", file=sys.stderr)
@@ -214,18 +216,102 @@ def _import(args) -> int:
     return 0
 
 
-def _export(args) -> int:
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    with Store(args.db) as store:
-        days = compute_days(store, args.days)
-        with open(out / "daily.csv", "w", newline="") as f:
-            write_daily_csv(f, days)
-        start = int(time.time()) - args.days * 86400
-        with open(out / "seconds.csv", "w", newline="") as f:
-            write_seconds_csv(f, store, start, int(time.time()) + 86400)
-    print(f"wrote {out / 'daily.csv'} and {out / 'seconds.csv'}")
+async def _alarm(args) -> int:
+    from . import alarm
+
+    try:
+        if args.action == "set":
+            try:
+                alarm_unix_s = alarm.parse_alarm_time_input(args.time)
+            except ValueError as e:
+                return _fail(args, "invalid_time", str(e))
+            res = await alarm.set_alarm(
+                alarm_unix_s,
+                scan_timeout=args.scan_timeout,
+                pairing_timeout=args.pairing_timeout,
+                revision=args.revision,
+                alarm_id=args.alarm_id,
+            )
+        elif args.action == "show":
+            res = await alarm.get_alarm(
+                scan_timeout=args.scan_timeout,
+                pairing_timeout=args.pairing_timeout,
+                revision=args.revision,
+                alarm_id=args.alarm_id,
+            )
+        elif args.action == "off":
+            res = await alarm.disable_alarm(
+                scan_timeout=args.scan_timeout,
+                pairing_timeout=args.pairing_timeout,
+                revision=args.revision,
+                alarm_id=args.alarm_id,
+            )
+        else:
+            return _fail(args, "invalid_action", f"unknown alarm action: {args.action}")
+    except ValueError as e:
+        return _fail(args, "invalid_argument", str(e))
+    except strap.error_types() as e:
+        return _fail(args, *strap.describe_error(e))
+
+    if not res.get("ok"):
+        return _fail(args, "alarm_error", res.get("error") or "Strap rejected the alarm command.")
+
+    if args.json:
+        emit(document("alarm", action=args.action, **{k: v for k, v in res.items() if k != "ok"}))
+        return 0
+
+    if args.action == "set":
+        print(f"alarm set on {res.get('strap_name') or 'strap'} for {res['alarm_time']} ({res['alarm_iso']})")
+    elif args.action == "show":
+        if res.get("enabled"):
+            print(f"alarm on {res.get('strap_name') or 'strap'}: {res['alarm_time']} ({res['alarm_iso']})")
+        else:
+            print(f"alarm on {res.get('strap_name') or 'strap'}: off")
+    elif args.action == "off":
+        print(f"alarm disabled on {res.get('strap_name') or 'strap'}")
     return 0
+
+
+def _export(args) -> int:
+    fmt = getattr(args, "format", "csv")
+    out = Path(args.out)
+    with Store(args.db) as store:
+        if fmt == "csv":
+            out.mkdir(parents=True, exist_ok=True)
+            days = compute_days(store, args.days)
+            with open(out / "daily.csv", "w", newline="") as f:
+                write_daily_csv(f, days)
+            start = int(time.time()) - args.days * 86400
+            with open(out / "seconds.csv", "w", newline="") as f:
+                write_seconds_csv(f, store, start, int(time.time()) + 86400)
+            files = [str(out / "daily.csv"), str(out / "seconds.csv")]
+            if getattr(args, "json", False):
+                emit(document("export", format=fmt, files=files))
+            else:
+                print(f"wrote {out / 'daily.csv'} and {out / 'seconds.csv'}")
+            return 0
+        if fmt == "tcx":
+            from .tcx import export_workouts_tcx
+
+            paths = export_workouts_tcx(store, out, days=args.days)
+            files = [str(p) for p in paths]
+            if getattr(args, "json", False):
+                emit(document("export", format=fmt, count=len(files), files=files))
+            elif files:
+                print(f"wrote {len(files)} TCX workout file(s) to {out}")
+            else:
+                print(f"no strap workouts found in the last {args.days} days")
+            return 0
+        if fmt == "apple-health-json":
+            from .apple_health import write_apple_health_json
+
+            target = write_apple_health_json(store, out, days=args.days)
+            if getattr(args, "json", False):
+                emit(document("export", format=fmt, files=[str(target)]))
+            else:
+                print(f"wrote {target}")
+            return 0
+    return _fail(args, "invalid_format", f"unsupported export format: {fmt}")
 
 
 def _summarize(args) -> int:
@@ -521,9 +607,30 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--period", choices=("weekly", "monthly"), default=None, help="weekly or monthly comparison report")
     p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
     p.add_argument("path", help="the .zip, or the folder you unzipped it into")
-    p = sub.add_parser("export", help="write daily.csv and seconds.csv (for pandas / Hugging Face datasets)")
+    p = sub.add_parser("export", help="export daily/seconds CSV, TCX workouts, or Apple Health JSON")
     p.add_argument("--out", default="export")
     p.add_argument("--days", type=int, default=30)
+    p.add_argument("--format", choices=("csv", "tcx", "apple-health-json"), default="csv",
+                   help="export format: csv (default), tcx (Strava/Garmin/Intervals.icu), or apple-health-json")
+    p.add_argument("--json", action="store_true", help="print one JSON document instead of text")
+    p = sub.add_parser("alarm", help="set, inspect, or disable the strap's haptic alarm over BLE")
+    asub = p.add_subparsers(dest="action", required=True)
+    aset = asub.add_parser("set", help="set the strap haptic alarm (HH:MM, ISO datetime, or Unix seconds)")
+    aset.add_argument("time", help="target wake time (e.g. 07:00 or 2026-12-14T07:00)")
+    aset.add_argument("--revision", type=int, choices=(1, 4), default=1, help="protocol revision (default: 1)")
+    aset.add_argument("--alarm-id", type=int, default=0, help="strap alarm slot ID for revision 4 (default: 0)")
+    ashow = asub.add_parser("show", help="read the current alarm time from the strap")
+    ashow.add_argument("--revision", type=int, choices=(1, 2, 3, 4), default=1, help="protocol revision (default: 1)")
+    ashow.add_argument("--alarm-id", type=int, default=None, help="optional strap alarm slot ID")
+    aoff = asub.add_parser("off", help="disable the strap haptic alarm")
+    aoff.add_argument("--revision", type=int, choices=(1, 2, 3, 4), default=1, help="protocol revision (default: 1)")
+    aoff.add_argument("--alarm-id", type=int, default=0xFF, help="strap alarm slot ID (default: 255 = all)")
+    for ap_sub in (aset, ashow, aoff):
+        ap_sub.add_argument("--scan-timeout", type=float, default=strap.SCAN_TIMEOUT,
+                            help="seconds to look for the strap (default: %(default)g)")
+        ap_sub.add_argument("--pairing-timeout", type=float, default=strap.PAIRING_TIMEOUT,
+                            help="seconds to keep retrying while pairing (default: %(default)g)")
+        ap_sub.add_argument("--json", action="store_true", help="print one JSON document instead of text")
     p = sub.add_parser("backup", help="write a safe online SQLite backup snapshot with optional rotation")
     p.add_argument("--out", required=True, help="directory to write the backup snapshot (e.g. an iCloud Drive folder)")
     p.add_argument("--keep", type=int, default=7, help="snapshots to retain in --out (0 = keep all, default: 7)")
@@ -647,6 +754,8 @@ def _run(args) -> int:
             return asyncio.run(_live(args))
         except KeyboardInterrupt:
             return 0
+    if args.cmd == "alarm":
+        return asyncio.run(_alarm(args))
     if args.cmd in ("profile", "life", "workouts", "journal", "cycle"):
         from .life_cli import cmd_cycle, cmd_journal, cmd_life, cmd_profile, cmd_workouts
         return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,

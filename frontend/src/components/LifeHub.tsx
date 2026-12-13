@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, type LifeOverview, type PeriodReport, type StressPoint, type UserProfile } from "../api";
+import { useEffect, useMemo, useState, type FormEvent, type PointerEvent } from "react";
+import { api, type AlarmState, type LifeOverview, type PeriodReport, type StressPoint, type UserProfile } from "../api";
 import { IS_STATIC_DEMO } from "../staticDemo";
-import { fmtH } from "../format";
-import { useReveal } from "../hooks";
+import { fmtClock, fmtDate, fmtH, isNum, niceTicks } from "../format";
+import { useReveal, useWidth } from "../hooks";
 import { PulseLoader } from "./PulseLoader";
+import { Tip } from "./Tip";
 import { Window } from "./Window";
 import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
 
@@ -29,20 +30,44 @@ function MethodNote({ method, disclaimer }: { method?: string; disclaimer: strin
 }
 
 function StressChart({ points }: { points: StressPoint[] }) {
-  const scored = points.filter((p) => p.score !== null);
-  if (!scored.length) return <div className="life-empty">No quiet waking windows recorded on this day.</div>;
-  const W = 640;
-  const H = 150;
-  const padL = 28;
-  const padR = 10;
-  const padT = 12;
-  const padB = 22;
+  const hasScored = useMemo(() => points.some((p) => p.score !== null), [points]);
+  if (!hasScored) return <div className="life-empty">No quiet waking windows recorded on this day.</div>;
+  return <StressPlot points={points} />;
+}
+
+function StressPlot({ points }: { points: StressPoint[] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+
   const tMin = points[0].t;
   const tMax = Math.max(tMin + 3600, points[points.length - 1].t);
-  const x = (t: number) => padL + ((t - tMin) / (tMax - tMin)) * (W - padL - padR);
-  const y = (s: number) => padT + (1 - Math.max(0, Math.min(3, s)) / 3) * (H - padT - padB);
+  const H = width > 0 && width < 500 ? 150 : 170;
+  const L = 28, R = 10, T = 12, B = 24;
+  const plotW = Math.max(1, width - L - R);
 
-  // Build segments separated by sleep/activity/gaps.
+  const bands = useMemo(() => {
+    const out: { zone: "sleep" | "activity"; t0: number; t1: number }[] = [];
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      if (p.zone !== "sleep" && p.zone !== "activity") continue;
+      const step = i + 1 < points.length ? Math.min(900, Math.max(60, points[i + 1].t - p.t)) : 300;
+      const last = out[out.length - 1];
+      if (last && last.zone === p.zone && p.t - last.t1 <= step) last.t1 = p.t + step;
+      else out.push({ zone: p.zone, t0: p.t, t1: p.t + step });
+    }
+    return out;
+  }, [points]);
+
+  const ticks = useMemo(() => {
+    const count = width < 500 ? 3 : 5;
+    const out: number[] = [];
+    for (let i = 0; i <= count; i++) out.push(tMin + ((tMax - tMin) * i) / count);
+    return out;
+  }, [tMin, tMax, width]);
+
+  const x = (t: number) => L + ((t - tMin) / (tMax - tMin)) * plotW;
+  const y = (s: number) => T + (1 - Math.max(0, Math.min(3, s)) / 3) * (H - T - B);
+
   const segments: string[] = [];
   let cur: string[] = [];
   for (let i = 0; i < points.length; i++) {
@@ -56,54 +81,162 @@ function StressChart({ points }: { points: StressPoint[] }) {
   }
   if (cur.length > 1) segments.push(`M${cur.join(" L")}`);
 
+  const onMove = (ev: PointerEvent<SVGRectElement>) => {
+    const box = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    const t = tMin + ((ev.clientX - box.left - L) / plotW) * (tMax - tMin);
+    let a = 0, b = points.length - 1;
+    while (b - a > 1) {
+      const c = (a + b) >> 1;
+      if (points[c].t < t) a = c; else b = c;
+    }
+    setHover(Math.abs(points[a].t - t) < Math.abs(points[b].t - t) ? a : b);
+  };
+
+  const h = hover !== null ? points[hover] : null;
+  const hasSleep = bands.some((b) => b.zone === "sleep");
+  const hasAct = bands.some((b) => b.zone === "activity");
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="life-svg" role="img" aria-label="Intraday stress 0 to 3 scale">
-      {[0, 1, 2, 3].map((v) => (
-        <g key={v} className="axis">
-          <line x1={padL} x2={W - padR} y1={y(v)} y2={y(v)} />
-          <text x={padL - 6} y={y(v) + 4} textAnchor="end">{v}</text>
-        </g>
-      ))}
-      {points.map((p, i) => {
-        if (p.zone !== "activity" && p.zone !== "sleep") return null;
-        const w = Math.max(2, ((300) / (tMax - tMin)) * (W - padL - padR));
-        return (
-          <rect
-            key={i}
-            x={x(p.t)}
-            y={padT}
-            width={w}
-            height={H - padT - padB}
-            className={p.zone === "sleep" ? "sleep-band" : "life-act-band"}
-          />
-        );
-      })}
-      {segments.map((d, i) => (
-        <path key={i} d={d} className="series series-accent" />
-      ))}
-    </svg>
+    <div className="life-chart-wrap">
+      <div className="life-chart-legend mono">
+        <span><i className="swatch swatch-accent" />stress</span>
+        {hasSleep && <span><i className="swatch swatch-sleep" />sleep</span>}
+        {hasAct && <span><i className="swatch swatch-activity" />activity</span>}
+      </div>
+      <div className="chart" ref={ref}>
+        {width > 0 && (
+          <>
+            <svg width={width} height={H} viewBox={`0 0 ${width} ${H}`} role="img" aria-label="Intraday stress 0 to 3 scale">
+              {bands.map((b, i) => (
+                <rect
+                  key={i}
+                  x={x(b.t0)}
+                  y={T}
+                  width={Math.max(2, x(b.t1) - x(b.t0))}
+                  height={H - T - B}
+                  rx={3}
+                  className={b.zone === "sleep" ? "sleep-band" : "life-act-band"}
+                />
+              ))}
+              <g className="axis">
+                {[0, 1, 2, 3].map((v) => (
+                  <g key={v}>
+                    <line x1={L} x2={width - R} y1={y(v)} y2={y(v)} />
+                    <text x={L - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+                  </g>
+                ))}
+                {ticks.map((t, idx) => (
+                  <text key={idx} x={x(t)} y={H - 5} textAnchor={idx === 0 ? "start" : idx === ticks.length - 1 ? "end" : "middle"}>
+                    {fmtClock(t)}
+                  </text>
+                ))}
+              </g>
+              {segments.map((d, i) => (
+                <path key={i} d={d} className="series series-accent" />
+              ))}
+              {h && (
+                <g className="cursor">
+                  <line x1={x(h.t)} x2={x(h.t)} y1={T} y2={H - B} />
+                  {h.score !== null && <circle cx={x(h.t)} cy={y(h.score)} r={3.5} />}
+                </g>
+              )}
+              <rect x={L} y={0} width={plotW} height={H} fill="transparent"
+                onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
+            </svg>
+            {h && (
+              <Tip x={x(h.t)} y={h.score !== null ? y(h.score) : T + 18} width={width}>
+                {h.score !== null
+                  ? `${fmtClock(h.t)} · ${h.score.toFixed(1)} (${h.zone})${isNum(h.hr) ? ` · ${Math.round(h.hr)} bpm` : ""}`
+                  : `${fmtClock(h.t)} · ${h.zone === "sleep" ? "asleep" : h.zone === "activity" ? "activity" : "no reading"}${isNum(h.hr) ? ` · ${Math.round(h.hr)} bpm` : ""}`}
+              </Tip>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
 function Vo2Sparkline({ series }: { series: { date: string; vo2_max: number | null }[] }) {
-  const pts = series.filter((p) => p.vo2_max !== null) as { date: string; vo2_max: number }[];
+  const pts = useMemo(
+    () => series.filter((p) => p.vo2_max !== null) as { date: string; vo2_max: number }[],
+    [series],
+  );
   if (pts.length < 2) return null;
-  const W = 320;
-  const H = 64;
+  return <Vo2Plot pts={pts} />;
+}
+
+function Vo2Plot({ pts }: { pts: { date: string; vo2_max: number }[] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+
+  const H = 112;
+  const L = 32, R = 8, T = 10, B = 24;
+  const plotW = Math.max(1, width - L - R);
   const vals = pts.map((p) => p.vo2_max);
-  const lo = Math.min(...vals) - 1;
-  const hi = Math.max(...vals) + 1;
-  const d = pts
-    .map((p, i) => {
-      const px = 4 + (i / (pts.length - 1)) * (W - 8);
-      const py = 6 + (1 - (p.vo2_max - lo) / Math.max(1, hi - lo)) * (H - 12);
-      return `${i === 0 ? "M" : "L"}${px.toFixed(1)},${py.toFixed(1)}`;
-    })
-    .join(" ");
+  const lo = Math.floor(Math.min(...vals) - 1);
+  const hi = Math.ceil(Math.max(...vals) + 1);
+  const x = (i: number) => L + (i / (pts.length - 1)) * plotW;
+  const y = (v: number) => T + (1 - (v - lo) / Math.max(1, hi - lo)) * (H - T - B);
+  const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.vo2_max).toFixed(1)}`).join(" ");
+
+  const yTicks = niceTicks(lo, hi, 2);
+  const xTickIdx = Array.from(new Set(
+    width < 360 || pts.length < 3
+      ? [0, pts.length - 1]
+      : [0, Math.floor((pts.length - 1) / 2), pts.length - 1],
+  ));
+
+  const onMove = (ev: PointerEvent<SVGRectElement>) => {
+    const box = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    const ratio = (ev.clientX - box.left - L) / plotW;
+    const idx = Math.max(0, Math.min(pts.length - 1, Math.round(ratio * (pts.length - 1))));
+    setHover(idx);
+  };
+  const h = hover !== null ? pts[hover] : null;
+
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="life-spark" role="img" aria-label="VO2 max trend">
-      <path d={d} className="series series-accent" />
-    </svg>
+    <div className="life-chart-wrap">
+      <div className="life-chart-legend mono">
+        <span><i className="swatch swatch-accent" />VO2 max (mL/kg/min)</span>
+        <span>{pts.length}d</span>
+      </div>
+      <div className="chart" ref={ref}>
+        {width > 0 && (
+          <>
+            <svg width={width} height={H} viewBox={`0 0 ${width} ${H}`} role="img" aria-label="VO2 max trend">
+              <g className="axis">
+                {yTicks.map((v) => (
+                  <g key={v}>
+                    <line x1={L} x2={width - R} y1={y(v)} y2={y(v)} />
+                    <text x={L - 6} y={y(v) + 4} textAnchor="end">{v}</text>
+                  </g>
+                ))}
+                {xTickIdx.map((idx, k) => (
+                  <text key={idx} x={x(idx)} y={H - 5} textAnchor={k === 0 ? "start" : k === xTickIdx.length - 1 ? "end" : "middle"}>
+                    {fmtDate(pts[idx].date)}
+                  </text>
+                ))}
+              </g>
+              <path d={d} className="series series-accent" />
+              {h && hover !== null && (
+                <g className="cursor">
+                  <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} />
+                  <circle cx={x(hover)} cy={y(h.vo2_max)} r={3.5} />
+                </g>
+              )}
+              <rect x={L} y={0} width={plotW} height={H} fill="transparent"
+                onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
+            </svg>
+            {h && hover !== null && (
+              <Tip x={x(hover)} y={y(h.vo2_max)} width={width}>
+                {`${fmtDate(h.date)} · ${h.vo2_max.toFixed(1)} mL/kg/min`}
+              </Tip>
+            )}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -170,6 +303,7 @@ export function LifeHub({
   const ref = useReveal<HTMLElement>();
   const [tab, setTab] = useState<Tab>("coach");
   const [life, setLife] = useState<LifeOverview | null>(null);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wakeInput, setWakeInput] = useState<string>("");
   const [repPeriod, setRepPeriod] = useState<"weekly" | "monthly">("weekly");
@@ -189,16 +323,50 @@ export function LifeHub({
   // Profile form state
   const [form, setForm] = useState<Record<string, string | boolean>>({});
 
+  // Strap haptic alarm state
+  const [alarm, setAlarm] = useState<AlarmState | null>(null);
+
   useEffect(() => {
     let active = true;
+    api.alarmState().then((s) => active && setAlarm(s), () => {});
+    return () => { active = false; };
+  }, [reloadKey]);
+
+  useEffect(() => {
+    if (!alarm?.running) return;
+    const id = window.setInterval(() => {
+      api.alarmState().then((s) => {
+        setAlarm(s);
+        if (!s.running) {
+          if (s.error) onToast("Haptic alarm error", s.error);
+          else if (s.action === "set" && s.alarm_time) onToast("Haptic alarm set", `Strap alarm set for ${s.alarm_time}.`);
+          else if (s.action === "off") onToast("Haptic alarm off", "Strap alarm disabled.");
+        }
+      }, () => {});
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [alarm?.running, onToast]);
+
+  async function runAlarm(kind: "set" | "show" | "off") {
+    try {
+      const target = wakeInput || life?.sleep_coach.wake_time || "07:00";
+      const res = kind === "set" ? await api.setAlarm(target) : kind === "off" ? await api.disableAlarm() : await api.checkAlarm();
+      setAlarm(res);
+      if (res.error) onToast("Haptic alarm", res.error);
+    } catch (e) {
+      onToast("Haptic alarm error", (e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    setFetching(true);
     api.life(days, selectedDate, wakeInput || null).then(
       (res) => {
         if (!active) return;
         setLife(res);
         setError(null);
-        if (!wakeInput && res.sleep_coach?.wake_time) {
-          setWakeInput(res.sleep_coach.wake_time);
-        }
+        setFetching(false);
         const p: UserProfile = res.profile;
         setForm({
           birth_year: p.birth_year !== null ? String(p.birth_year) : "",
@@ -212,7 +380,11 @@ export function LifeHub({
           cycle_tracking: p.cycle_tracking,
         });
       },
-      (e: Error) => active && setError(e.message),
+      (e: Error) => {
+        if (!active) return;
+        setError(e.message);
+        setFetching(false);
+      },
     );
     return () => {
       active = false;
@@ -309,7 +481,6 @@ export function LifeHub({
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              aria-checked={tab === t.id}
               onClick={() => setTab(t.id)}
             >
               {t.label}
@@ -321,7 +492,18 @@ export function LifeHub({
       <div className="backdrop backdrop-dusk">
         <Window
           title={life ? `Offbeat Life · ${life.date}` : "Offbeat Life"}
-          right={demo ? <span className="source-tag mono">demo data</span> : undefined}
+          right={
+            (life && fetching) || demo ? (
+              <div className="today-head-right">
+                {life && fetching && (
+                  <span className="life-refetch mono" role="status" aria-live="polite">
+                    <i className="sync-dot" />Updating…
+                  </span>
+                )}
+                {demo && <span className="source-tag mono">demo data</span>}
+              </div>
+            ) : undefined
+          }
         >
           <div className="window-body">
             {error && <p className="life-empty">{error}</p>}
@@ -474,6 +656,43 @@ export function LifeHub({
                         <div className="sub mono">{p.sleep_h}h sleep · {p.in_bed_h}h in bed</div>
                       </div>
                     ))}
+                  </div>
+                  <div className="life-alarm-bar" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", marginTop: "0.75rem" }}>
+                    <span className="label" style={{ marginRight: "0.25rem" }}>Strap haptic alarm:</span>
+                    <span className="sub mono">
+                      {alarm?.running
+                        ? "Talking to strap..."
+                        : alarm?.enabled && alarm.alarm_time
+                          ? `Set for ${alarm.alarm_time}${alarm.simulated ? " (demo)" : ""}`
+                          : alarm?.enabled === false
+                            ? `Off${alarm.simulated ? " (demo)" : ""}`
+                            : "Not checked"}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("set")}
+                    >
+                      Set for {wakeInput || life.sleep_coach.wake_time}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("show")}
+                    >
+                      Check
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("off")}
+                    >
+                      Disable
+                    </button>
+                    {alarm?.error && <span className="sub" style={{ color: "var(--red, #e5534b)" }}>{alarm.error}</span>}
                   </div>
                   <MethodNote
                     method={`${life.sleep_coach.method} ${life.respiratory_rate.method}`}
@@ -642,8 +861,18 @@ export function LifeHub({
                                   <span className="life-edit-inline">
                                     <input
                                       type="text"
+                                      autoFocus
                                       value={editLabel}
                                       onChange={(e) => setEditLabel(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          handleSaveWorkoutLabel(w.id);
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault();
+                                          setEditingWid(null);
+                                        }
+                                      }}
                                       aria-label="Workout label"
                                     />
                                     <button type="button" className="life-btn-sm" onClick={() => handleSaveWorkoutLabel(w.id)}>Save</button>
@@ -810,8 +1039,8 @@ export function LifeHub({
                       </div>
                     </div>
                     <div className="segmented" role="radiogroup" aria-label="Report period">
-                      <button type="button" aria-checked={repPeriod === "weekly"} onClick={() => setRepPeriod("weekly")}>Weekly</button>
-                      <button type="button" aria-checked={repPeriod === "monthly"} onClick={() => setRepPeriod("monthly")}>Monthly</button>
+                      <button type="button" role="radio" aria-checked={repPeriod === "weekly"} onClick={() => setRepPeriod("weekly")}>Weekly</button>
+                      <button type="button" role="radio" aria-checked={repPeriod === "monthly"} onClick={() => setRepPeriod("monthly")}>Monthly</button>
                     </div>
                   </div>
                   <PeriodTable report={life.reports[repPeriod]} />

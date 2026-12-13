@@ -23,7 +23,7 @@ from ..store import Store
 
 log = logging.getLogger(__name__)
 
-OP_NAMES = {"sync": "a sync", "status": "a strap check", "live": "live heart rate"}
+OP_NAMES = {"sync": "a sync", "status": "a strap check", "live": "live heart rate", "alarm": "the haptic alarm"}
 DEFAULT_CONNECT_TIMEOUT = strap.SCAN_TIMEOUT + strap.PAIRING_TIMEOUT + strap.CONNECT_TIMEOUT
 
 
@@ -435,3 +435,85 @@ class SummaryJob(_Job):
             self._generator = sm.load(self.state["model"])
         progress("Writing your summary")
         return sm.summarize(days, generate=self._generator)
+
+
+class AlarmJob(_Job):
+    """Background BLE job for setting, reading, or disabling the strap's haptic alarm."""
+
+    def __init__(self, gate: StrapGate, link_factory: Callable = default_link, demo: bool = False,
+                 connect_timeout: float = DEFAULT_CONNECT_TIMEOUT) -> None:
+        super().__init__({
+            "running": False,
+            "action": None,
+            "ok": None,
+            "enabled": None,
+            "alarm_unix_s": None,
+            "alarm_time": None,
+            "alarm_iso": None,
+            "error": None,
+            "error_kind": None,
+            "updated_at": None,
+            "simulated": demo,
+        })
+        self.gate = gate
+        self.link_factory = link_factory
+        self.demo = demo
+        self.connect_timeout = connect_timeout
+
+    def start(self, action: str, alarm_unix_s: int | None = None) -> bool:
+        with self.lock:
+            if self.state["running"] or self.gate.acquire("alarm"):
+                return False
+            self.state.update(running=True, action=action, error=None, error_kind=None)
+        threading.Thread(target=self._run, args=(action, alarm_unix_s), daemon=True).start()
+        return True
+
+    def _run(self, action: str, alarm_unix_s: int | None) -> None:
+        log.info("AlarmJob started (action=%s, demo=%s)", action, self.demo)
+        try:
+            res = asyncio.run(self._exec(action, alarm_unix_s))
+            if not res.get("ok"):
+                self._set(ok=False, error=res.get("error") or "Strap rejected the alarm command.", error_kind="error")
+            else:
+                self._set(
+                    ok=True,
+                    enabled=res.get("enabled"),
+                    alarm_unix_s=res.get("alarm_unix_s"),
+                    alarm_time=res.get("alarm_time"),
+                    alarm_iso=res.get("alarm_iso"),
+                    error=None,
+                    error_kind=None,
+                )
+        except Exception as e:
+            kind, msg = describe_error(e)
+            log.warning("AlarmJob failed (%s): %s", kind, msg)
+            self._set(ok=False, error=msg, error_kind=kind)
+        finally:
+            self._set(running=False, updated_at=time.time())
+            self.gate.release("alarm")
+
+    async def _exec(self, action: str, alarm_unix_s: int | None) -> dict:
+        from .. import alarm
+
+        if self.demo:
+            await asyncio.sleep(0.25)
+            if action == "set" and alarm_unix_s is not None:
+                hhmm, iso = alarm.format_alarm_timestamp(alarm_unix_s)
+                return {"ok": True, "enabled": True, "alarm_unix_s": alarm_unix_s, "alarm_time": hhmm, "alarm_iso": iso}
+            if action == "off":
+                return {"ok": True, "enabled": False, "alarm_unix_s": None, "alarm_time": None, "alarm_iso": None}
+            snap = self.snapshot()
+            return {
+                "ok": True,
+                "enabled": bool(snap.get("enabled")),
+                "alarm_unix_s": snap.get("alarm_unix_s"),
+                "alarm_time": snap.get("alarm_time"),
+                "alarm_iso": snap.get("alarm_iso"),
+            }
+        async with _open_link(self.link_factory, self.connect_timeout) as link:
+            if action == "set":
+                assert alarm_unix_s is not None
+                return await alarm.set_alarm_on_link(link, alarm_unix_s)
+            if action == "off":
+                return await alarm.disable_alarm_on_link(link)
+            return await alarm.get_alarm_on_link(link)

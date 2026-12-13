@@ -6,7 +6,6 @@ import { Header } from "./components/Header";
 import { Hero } from "./components/Hero";
 import { LifeHub } from "./components/LifeHub";
 import { Nights, type ZoneFilter } from "./components/Nights";
-import { PulseLoader } from "./components/PulseLoader";
 import { Setup } from "./components/Setup";
 import { Strap } from "./components/Strap";
 import { Today } from "./components/Today";
@@ -174,7 +173,43 @@ export function App() {
                 recoveryModel={recoveryModel} onStep={step} reloadKey={reloadKey} />
             </>
           ) : (
-            <div className="hero-copy"><PulseLoader label="Loading your data..." /></div>
+            <div className="today-skeleton" aria-busy="true" role="status" aria-label="Loading your data">
+              <div className="hero-copy">
+                <div className="skel skel-h1" />
+                <div className="skel skel-lede" />
+                <div className="skel skel-meta" />
+              </div>
+              <div className="backdrop backdrop-sky">
+                <div className="window">
+                  <div className="titlebar">
+                    <span className="lights" aria-hidden="true"><i /><i /><i /></span>
+                    <span className="skel skel-title" />
+                  </div>
+                  <div className="window-body">
+                    <div className="stats-main">
+                      {[0, 1, 2, 3].map((k) => (
+                        <div key={k} className="stat">
+                          <div className="skel skel-line-sm" />
+                          <div className="skel skel-stat-val" />
+                          <div className="skel skel-line-md" />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="stats-minor">
+                      {[0, 1, 2, 3, 4, 5].map((k) => (
+                        <div key={k} className="mini">
+                          <div className="skel skel-line-sm" />
+                          <div className="skel skel-mini-val" />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="chart-block">
+                      <div className="skel skel-chart" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
         </section>
         {summary && (
@@ -192,7 +227,7 @@ export function App() {
         )}
         <Strap demo={demo} info={info} status={strap.status} statusError={strap.error} busy={busy} onCheck={strap.check}
           sync={sync} onSync={syncNow} live={live} />
-        <DataTools demo={demo} info={info} onImported={onImported} defaultDays={defaultDays}
+        <DataTools demo={demo} info={info} recoveryModel={recoveryModel} onImported={onImported} defaultDays={defaultDays}
           setDefaultDays={setDefaultDays} onSetup={openSetup} />
         <About db={summary?.db ?? null} />
       </main>
