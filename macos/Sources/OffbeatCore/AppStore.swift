@@ -7,7 +7,7 @@ public enum AppSection: String, CaseIterable, Identifiable, Hashable, Sendable {
     case trends = "Trends"
     case life = "Life"
     case nights = "Nights"
-    case strap = "Strap & Sync"
+    case strap = "Strap & Data"
 
     public var id: String { rawValue }
 
@@ -50,6 +50,30 @@ public enum NightFilter: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
+public enum ThemePreference: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case light
+    case dark
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .system: return "Auto"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    public var next: ThemePreference {
+        switch self {
+        case .system: return .light
+        case .light: return .dark
+        case .dark: return .system
+        }
+    }
+}
+
 public enum AutoSyncInterval: Int, CaseIterable, Identifiable, Sendable {
     case off = 0
     case min15 = 15
@@ -77,7 +101,8 @@ public final class AppStore {
     public var selectedSection: AppSection = .today
     public var trendRange: TrendRange = .month
     public var nightFilter: NightFilter = .all
-    public var selectedNightDate: String?
+    public var selectedDayDate: String?
+    public var selectedNightDate: String? { activeDay?.date }
 
     // Data
     public var status: StatusDocument?
@@ -111,6 +136,9 @@ public final class AppStore {
             rescheduleAutoSync()
         }
     }
+    public var themePreference: ThemePreference {
+        didSet { defaults.set(themePreference.rawValue, forKey: Keys.themePreference) }
+    }
     public private(set) var launchAtLoginEnabled: Bool = false
 
     private let defaults: UserDefaults
@@ -124,6 +152,7 @@ public final class AppStore {
         static let cliPath = "offbeat.cliPath"
         static let dbPath = "offbeat.dbPath"
         static let autoSyncInterval = "offbeat.autoSyncInterval"
+        static let themePreference = "offbeat.themePreference"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -133,6 +162,8 @@ public final class AppStore {
         self.dbPathOverride = defaults.string(forKey: Keys.dbPath) ?? ""
         let savedInterval = defaults.integer(forKey: Keys.autoSyncInterval)
         self.autoSyncInterval = AutoSyncInterval(rawValue: savedInterval) ?? .off
+        let savedTheme = defaults.string(forKey: Keys.themePreference) ?? ThemePreference.system.rawValue
+        self.themePreference = ThemePreference(rawValue: savedTheme) ?? .system
         self.launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
     }
 
@@ -140,6 +171,55 @@ public final class AppStore {
 
     public var latestDay: DayMetric? {
         days.reversed().first(where: { $0.hasData }) ?? days.last
+    }
+
+    public var activeDay: DayMetric? {
+        if let selectedDayDate, let match = days.first(where: { $0.date == selectedDayDate }) {
+            return match
+        }
+        return latestDay
+    }
+
+    public var activeDayIndex: Int? {
+        guard let date = activeDay?.date else { return nil }
+        return days.firstIndex(where: { $0.date == date })
+    }
+
+    public var canStepBackward: Bool {
+        guard let idx = activeDayIndex else { return false }
+        return idx > 0
+    }
+
+    public var canStepForward: Bool {
+        guard let idx = activeDayIndex else { return false }
+        return idx < days.count - 1
+    }
+
+    public func stepDay(_ delta: Int) {
+        guard let idx = activeDayIndex else { return }
+        let next = idx + delta
+        guard days.indices.contains(next) else { return }
+        selectedDayDate = days[next].date
+    }
+
+    public func openDay(_ date: String) {
+        selectedDayDate = date
+        selectedSection = .today
+    }
+
+    public func cycleTheme() {
+        themePreference = themePreference.next
+    }
+
+    public func average(of keyPath: (DayMetric) -> Double?, in slice: [DayMetric]? = nil) -> Double? {
+        let vals = (slice ?? days).compactMap(keyPath)
+        guard !vals.isEmpty else { return nil }
+        return vals.reduce(0, +) / Double(vals.count)
+    }
+
+    public func workouts(for date: String?) -> [WorkoutSummary] {
+        guard let date else { return [] }
+        return (life?.workouts ?? []).filter { $0.date == date }
     }
 
     public var trendDays: [DayMetric] {
@@ -251,9 +331,6 @@ public final class AppStore {
             self.life = fetchedLife
             self.lastError = nil
             self.lastRefreshed = Date()
-            if selectedNightDate == nil {
-                selectedNightDate = latestDay?.date
-            }
         } catch {
             if demoMode { return }
             if autoFallbackToDemo {
@@ -323,9 +400,6 @@ public final class AppStore {
         life = bundle.life
         lastError = nil
         lastRefreshed = referenceDate
-        if selectedNightDate == nil {
-            selectedNightDate = latestDay?.date
-        }
     }
 
     private func rescheduleAutoSync() {

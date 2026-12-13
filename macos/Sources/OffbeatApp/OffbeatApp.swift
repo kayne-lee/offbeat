@@ -9,13 +9,14 @@ struct OffbeatApp: App {
     var body: some Scene {
         WindowGroup("Offbeat", id: "main") {
             MainWindowView(store: store)
-                .frame(minWidth: 880, minHeight: 580)
+                .preferredColorScheme(store.themePreference.colorScheme)
+                .frame(minWidth: 920, minHeight: 620)
                 .task {
                     await store.start()
                 }
         }
-        .windowStyle(.automatic)
-        .defaultSize(width: 1060, height: 700)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1160, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("Navigate") {
@@ -41,6 +42,7 @@ struct OffbeatApp: App {
 
         MenuBarExtra {
             MenuBarView(store: store)
+                .preferredColorScheme(store.themePreference.colorScheme)
         } label: {
             MenuBarLabel(store: store)
         }
@@ -48,6 +50,7 @@ struct OffbeatApp: App {
 
         Settings {
             SettingsView(store: store)
+                .preferredColorScheme(store.themePreference.colorScheme)
         }
     }
 }
