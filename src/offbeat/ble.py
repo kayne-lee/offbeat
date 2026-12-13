@@ -21,8 +21,8 @@ FROM_STRAP = ("fd4b0003-cce1-4033-93ce-002d5875f58a",  # command responses
 RESULT_PENDING = 2  # COMMAND_RESPONSE result byte: "working on it", no data yet
 STANDARD_HR = "00002a37-0000-1000-8000-00805f9b34fb"
 
-# Only commands that read data or acknowledge history. Everything in the schema's "destructive" list
-# (trim, reboot, firmware, read pointer, lock, ...) is refused here, on purpose.
+# Only commands that read data, acknowledge history, or configure the haptic alarm. Everything in the schema's
+# "destructive" list (trim, reboot, firmware, read pointer, lock, ...) is refused here, on purpose.
 ALLOWED_COMMANDS = {
     3,    # TOGGLE_REALTIME_HR
     20,   # ABORT_HISTORICAL_TRANSMITS
@@ -30,6 +30,9 @@ ALLOWED_COMMANDS = {
     23,   # HISTORICAL_DATA_RESULT (acknowledge a saved chunk)
     26,   # GET_BATTERY_LEVEL
     34,   # GET_DATA_RANGE
+    66,   # SET_ALARM_TIME
+    67,   # GET_ALARM_TIME
+    69,   # DISABLE_ALARM
     145,  # GET_HELLO
     147,  # GET_CLOCK
 }
@@ -162,7 +165,7 @@ class StrapLink:
 
     async def send(self, command: int, args: bytes = b"", timeout: float = 10.0) -> None:
         if command not in ALLOWED_COMMANDS:
-            raise CommandNotAllowed(f"command {command} is not on the read-only allow list")
+            raise CommandNotAllowed(f"command {command} is not on the allow list")
         assert self.client
         self._seq = (self._seq + 1) & 0xFF
         await asyncio.wait_for(
@@ -212,9 +215,33 @@ class StrapLink:
             getattr(delegate, name, {}).pop(handle, None)
 
 
+_PAIRING_ERROR_SUBSTRINGS = (
+    # macOS CoreBluetooth
+    "encryption is insufficient",
+    "authentication is insufficient",
+    "authorization is insufficient",
+    # Linux BlueZ (D-Bus / ATT)
+    "insufficient authentication",
+    "insufficient encryption",
+    "org.bluez.error.authentication",
+    "org.bluez.error.notauthorized",
+    "org.bluez.error.notpermitted",
+    "not paired",
+    "not bonded",
+    "pairing required",
+    # Windows WinRT (GATT / E_ACCESSDENIED / ATT 0x05 & 0x0f)
+    "access is denied",
+    "0x80070005",
+    "protocol error 0x05",
+    "protocol error 0x0f",
+    "att error: 0x05",
+    "att error: 0x0f",
+)
+
+
 def _is_pairing_error(e: BleakError) -> bool:
     msg = str(e).lower()
-    return "encryption is insufficient" in msg or "authentication is insufficient" in msg
+    return any(s in msg for s in _PAIRING_ERROR_SUBSTRINGS)
 
 
 def parse_standard_hr(data: bytes) -> tuple[int, list[int]]:

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent, type PointerEvent } from "react";
-import { api, type LifeOverview, type PeriodReport, type StressPoint, type UserProfile } from "../api";
+import { api, type AlarmState, type LifeOverview, type PeriodReport, type StressPoint, type UserProfile } from "../api";
 import { IS_STATIC_DEMO } from "../staticDemo";
 import { fmtClock, fmtDate, fmtH, isNum, niceTicks } from "../format";
 import { useReveal, useWidth } from "../hooks";
@@ -323,6 +323,41 @@ export function LifeHub({
   // Profile form state
   const [form, setForm] = useState<Record<string, string | boolean>>({});
 
+  // Strap haptic alarm state
+  const [alarm, setAlarm] = useState<AlarmState | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api.alarmState().then((s) => active && setAlarm(s), () => {});
+    return () => { active = false; };
+  }, [reloadKey]);
+
+  useEffect(() => {
+    if (!alarm?.running) return;
+    const id = window.setInterval(() => {
+      api.alarmState().then((s) => {
+        setAlarm(s);
+        if (!s.running) {
+          if (s.error) onToast("Haptic alarm error", s.error);
+          else if (s.action === "set" && s.alarm_time) onToast("Haptic alarm set", `Strap alarm set for ${s.alarm_time}.`);
+          else if (s.action === "off") onToast("Haptic alarm off", "Strap alarm disabled.");
+        }
+      }, () => {});
+    }, 600);
+    return () => window.clearInterval(id);
+  }, [alarm?.running, onToast]);
+
+  async function runAlarm(kind: "set" | "show" | "off") {
+    try {
+      const target = wakeInput || life?.sleep_coach.wake_time || "07:00";
+      const res = kind === "set" ? await api.setAlarm(target) : kind === "off" ? await api.disableAlarm() : await api.checkAlarm();
+      setAlarm(res);
+      if (res.error) onToast("Haptic alarm", res.error);
+    } catch (e) {
+      onToast("Haptic alarm error", (e as Error).message);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     setFetching(true);
@@ -621,6 +656,43 @@ export function LifeHub({
                         <div className="sub mono">{p.sleep_h}h sleep · {p.in_bed_h}h in bed</div>
                       </div>
                     ))}
+                  </div>
+                  <div className="life-alarm-bar" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center", marginTop: "0.75rem" }}>
+                    <span className="label" style={{ marginRight: "0.25rem" }}>Strap haptic alarm:</span>
+                    <span className="sub mono">
+                      {alarm?.running
+                        ? "Talking to strap..."
+                        : alarm?.enabled && alarm.alarm_time
+                          ? `Set for ${alarm.alarm_time}${alarm.simulated ? " (demo)" : ""}`
+                          : alarm?.enabled === false
+                            ? `Off${alarm.simulated ? " (demo)" : ""}`
+                            : "Not checked"}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("set")}
+                    >
+                      Set for {wakeInput || life.sleep_coach.wake_time}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("show")}
+                    >
+                      Check
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={IS_STATIC_DEMO || !!alarm?.running}
+                      onClick={() => runAlarm("off")}
+                    >
+                      Disable
+                    </button>
+                    {alarm?.error && <span className="sub" style={{ color: "var(--red, #e5534b)" }}>{alarm.error}</span>}
                   </div>
                   <MethodNote
                     method={`${life.sleep_coach.method} ${life.respiratory_rate.method}`}

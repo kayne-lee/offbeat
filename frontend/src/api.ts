@@ -73,7 +73,22 @@ export type DayDetail = {
 /** Why a strap operation failed, so the page can show the right steps. */
 export type ErrorKind = "not_paired" | "not_found" | "bluetooth" | "error";
 /** The strap operation currently holding the Bluetooth link, if any. */
-export type StrapOp = "sync" | "status" | "live";
+export type StrapOp = "sync" | "status" | "live" | "alarm";
+
+export type AlarmState = {
+  running: boolean;
+  action: "set" | "show" | "off" | null;
+  ok: boolean | null;
+  enabled: boolean | null;
+  alarm_unix_s: number | null;
+  alarm_time: string | null;
+  alarm_iso: string | null;
+  error: string | null;
+  error_kind: ErrorKind | null;
+  updated_at: number | null;
+  simulated: boolean;
+  busy?: StrapOp | null;
+};
 
 export type SyncState = {
   running: boolean;
@@ -564,6 +579,10 @@ const liveApi = {
   info: () => call<Info>("/api/info"),
   strap: () => call<StrapSnapshot>("/api/strap"),
   checkStrap: () => call<StatusState & { busy?: StrapOp }>("/api/strap/status", post()),
+  alarmState: () => call<AlarmState>("/api/alarm"),
+  setAlarm: (time: string) => call<AlarmState>("/api/alarm", post({ action: "set", time })),
+  checkAlarm: () => call<AlarmState>("/api/alarm", post({ action: "show" })),
+  disableAlarm: () => call<AlarmState>("/api/alarm", post({ action: "off" })),
   startLive: () => call<LiveState & { busy?: StrapOp }>("/api/live", post()),
   stopLive: () => call<LiveState>("/api/live/stop", post()),
   summaryJob: () => call<SummaryJob>("/api/summarize"),

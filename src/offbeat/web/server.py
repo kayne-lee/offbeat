@@ -40,7 +40,7 @@ from ..profile import load_profile, profile_stamp, update_profile
 from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
 from . import demo
-from .jobs import LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_link  # noqa: F401  (SyncJob: re-export)
+from .jobs import AlarmJob, LiveJob, StatusJob, StrapGate, SummaryJob, SyncJob, default_link  # noqa: F401  (SyncJob: re-export)
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ NOT_FOUND_API_MSG = "Endpoint not found. If you updated Offbeat, stop `offbeat w
 POST_ROUTES = {
     "/api/sync", "/api/strap/status", "/api/live", "/api/live/stop", "/api/summarize", "/api/import",
     "/api/profile", "/api/journal", "/api/workouts/label", "/api/workouts/feedback", "/api/cycle",
+    "/api/alarm",
 }
 ML_MISSING = (
     "The written summary needs the ml extra. Stop the dashboard, install with "
@@ -68,6 +69,7 @@ class App:
         self.status = StatusJob(self.gate, link_factory, demo_mode)
         self.sync = SyncJob(db, self.gate, link_factory, on_strap_info=self.status.record)
         self.live = LiveJob(self.gate, link_factory, demo_mode)
+        self.alarm = AlarmJob(self.gate, link_factory, demo_mode)
         self.summarizer = SummaryJob(self.days_for_summary, ml_available, summarizer)
         self._cache: dict = {}
         self._life_cache: dict = {}
@@ -513,6 +515,8 @@ def _handler(app: App):
                 if url.path == "/api/strap":
                     return self._json({"busy": app.gate.holder, "demo": app.demo, "status": app.status.snapshot(),
                                        "live": app.live.snapshot()})
+                if url.path == "/api/alarm":
+                    return self._json(app.alarm.snapshot())
                 if url.path == "/api/summarize":
                     return self._json(app.summarizer.snapshot())
                 if url.path == "/api/live/events":
@@ -634,6 +638,21 @@ def _handler(app: App):
             if path == "/api/live/stop":
                 app.live.stop()
                 return self._json(app.live.snapshot())
+            if path == "/api/alarm":
+                from ..alarm import parse_alarm_time_input
+
+                action = str(body.get("action") or "").strip().lower()
+                if action not in ("set", "show", "off"):
+                    return self._json({"error": "action must be set, show, or off"}, 400)
+                alarm_unix_s = None
+                if action == "set":
+                    try:
+                        alarm_unix_s = parse_alarm_time_input(str(body.get("time") or ""))
+                    except ValueError as e:
+                        return self._json({"error": str(e)}, 400)
+                if app.alarm.start(action, alarm_unix_s):
+                    return self._json(app.alarm.snapshot(), 202)
+                return self._busy(app.alarm.snapshot())
             if path == "/api/summarize":
                 if not app.summarizer.available():
                     return self._json({**app.summarizer.snapshot(), "error": ML_MISSING}, 409)
