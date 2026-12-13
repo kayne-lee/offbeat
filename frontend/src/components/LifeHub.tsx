@@ -179,6 +179,8 @@ export function LifeHub({
   const [editingWid, setEditingWid] = useState<string | null>(null);
   const [dismissedW, setDismissedW] = useState<DismissedWorkout | null>(null);
   const [editLabel, setEditLabel] = useState("");
+  const [stravaConnected, setStravaConnected] = useState(false);
+  const [uploadingWid, setUploadingWid] = useState<string | null>(null);
 
   // Journal custom behavior
   const [customHabit, setCustomHabit] = useState("");
@@ -218,6 +220,24 @@ export function LifeHub({
       active = false;
     };
   }, [days, selectedDate, wakeInput, reloadKey, localReload]);
+
+  useEffect(() => {
+    api.stravaStatus().then((s) => setStravaConnected(!s.demo && s.connected), () => setStravaConnected(false));
+  }, [reloadKey, localReload]);
+
+  async function handleSendToStrava(wid: string) {
+    setUploadingWid(wid);
+    try {
+      const res = await api.stravaUpload(wid);
+      if (res.error) throw new Error(res.error);
+      onToast("Sent to Strava", `Uploaded ${wid} as TCX.`);
+      refresh();
+    } catch (e) {
+      onToast("Strava upload failed", (e as Error).message);
+    } finally {
+      setUploadingWid(null);
+    }
+  }
 
   const refresh = () => {
     setLocalReload((k) => k + 1);
@@ -666,6 +686,26 @@ export function LifeHub({
                                 >
                                   Rename
                                 </button>
+                                {w.source === "strap" && w.strava_uploaded && (
+                                  w.strava_activity_id ? (
+                                    <a className="life-btn-sm" href={`https://www.strava.com/activities/${w.strava_activity_id}`}
+                                      target="_blank" rel="noreferrer">
+                                      Sent
+                                    </a>
+                                  ) : (
+                                    <span className="life-btn-sm">Sent</span>
+                                  )
+                                )}
+                                {w.source === "strap" && !w.strava_uploaded && stravaConnected && (
+                                  <button
+                                    type="button"
+                                    className="life-btn-sm"
+                                    disabled={uploadingWid === w.id || (demo && !IS_STATIC_DEMO)}
+                                    onClick={() => handleSendToStrava(w.id)}
+                                  >
+                                    {uploadingWid === w.id ? "Sending…" : "Send to Strava"}
+                                  </button>
+                                )}
                                 {w.source === "strap" && (
                                   <button
                                     type="button"

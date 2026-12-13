@@ -61,6 +61,8 @@ export type DetectedActivity = {
   strain: number | null;
   calories_kcal: number | null;
   source: "strap" | "whoop";
+  strava_uploaded?: boolean;
+  strava_activity_id?: number | null;
 };
 
 export type DayDetail = {
@@ -235,6 +237,8 @@ export type WorkoutItem = {
   z1_3_min: number;
   z4_5_min: number;
   source: "strap" | "whoop";
+  strava_uploaded?: boolean;
+  strava_activity_id?: number | null;
 };
 
 export type JournalOutcome = {
@@ -507,6 +511,39 @@ export type StagesResponse = {
   epochs: StageEpoch[];
 };
 
+export type StravaStatus = {
+  demo?: boolean;
+  connected: boolean;
+  configured: boolean;
+  client_id: string | null;
+  athlete_id: number | null;
+  athlete_name: string | null;
+  scope: string | null;
+  expires_at: number | null;
+  uploaded_count: number;
+  error?: string;
+};
+
+export type StravaUploadResult = {
+  workout_id: string;
+  strava_upload_id: string | null;
+  strava_activity_id: number | null;
+  sport: string | null;
+  uploaded_at: number;
+  status: string;
+  error?: string;
+};
+
+export type StravaPullResult = {
+  days: number;
+  strava_activities: number;
+  offbeat_workouts: number;
+  matched: number;
+  updated: number;
+  dry_run: boolean;
+  error?: string;
+};
+
 import { IS_STATIC_DEMO, staticDemoApi } from "./staticDemo";
 
 const post = (body?: unknown): RequestInit => ({
@@ -568,6 +605,15 @@ const liveApi = {
   stopLive: () => call<LiveState>("/api/live/stop", post()),
   summaryJob: () => call<SummaryJob>("/api/summarize"),
   startSummary: (days: number) => call<SummaryJob>("/api/summarize", post({ days })),
+  stravaStatus: () => call<StravaStatus>("/api/strava/status"),
+  stravaStartAuth: (client_id: string, client_secret: string) =>
+    call<{ authorize_url: string; redirect_uri: string; status: StravaStatus; error?: string }>(
+      "/api/strava/config",
+      post({ client_id, client_secret }),
+    ),
+  stravaDisconnect: () => call<StravaStatus & { disconnected?: boolean }>("/api/strava/disconnect", post()),
+  stravaUpload: (workout_id: string) => call<StravaUploadResult>("/api/strava/upload", post({ workout_id })),
+  stravaPullLabels: (days = 30) => call<StravaPullResult>("/api/strava/pull-labels", post({ days })),
   uploadExport,
   exportUrl: (kind: "daily" | "seconds", start: string, end: string) =>
     `/api/export?kind=${kind}&start=${start}&end=${end}`,

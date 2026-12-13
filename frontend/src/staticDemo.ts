@@ -11,6 +11,9 @@ import type {
   StatusState,
   StrapOp,
   StrapSnapshot,
+  StravaPullResult,
+  StravaStatus,
+  StravaUploadResult,
   Summary,
   SummaryJob,
   SyncState,
@@ -127,6 +130,21 @@ export const staticDemoApi = {
   },
   async startSummary(): Promise<SummaryJob> {
     return { ...(await loadBundle()).summarize, error: "Local LLM summaries require running `offbeat web` on your Mac." };
+  },
+  async stravaStatus(): Promise<StravaStatus> {
+    return { demo: true, connected: false, configured: false, client_id: null, athlete_id: null, athlete_name: null, scope: null, expires_at: null, uploaded_count: 0 };
+  },
+  async stravaStartAuth(): Promise<{ authorize_url: string; redirect_uri: string; status: StravaStatus; error?: string }> {
+    throw new Error("Strava integration requires running `offbeat web` locally on your Mac.");
+  },
+  async stravaDisconnect(): Promise<StravaStatus & { disconnected?: boolean }> {
+    return { demo: true, connected: false, configured: false, client_id: null, athlete_id: null, athlete_name: null, scope: null, expires_at: null, uploaded_count: 0 };
+  },
+  async stravaUpload(): Promise<StravaUploadResult> {
+    throw new Error("Strava upload requires running `offbeat web` locally on your Mac.");
+  },
+  async stravaPullLabels(): Promise<StravaPullResult> {
+    throw new Error("Strava label sync requires running `offbeat web` locally on your Mac.");
   },
   async uploadExport(): Promise<ImportResult> {
     throw new Error("WHOOP export import runs locally on your Mac (`offbeat web` or `offbeat import`).");

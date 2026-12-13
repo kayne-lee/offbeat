@@ -114,6 +114,28 @@ CREATE TABLE IF NOT EXISTS activity_feedback (
     merged_into TEXT,
     updated_at  REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS strava_auth (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    client_id     TEXT NOT NULL,
+    client_secret TEXT NOT NULL,
+    access_token  TEXT,
+    refresh_token TEXT,
+    expires_at    INTEGER,
+    scope         TEXT,
+    athlete_id    INTEGER,
+    athlete_name  TEXT,
+    updated_at    REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS strava_uploads (
+    workout_id         TEXT PRIMARY KEY,
+    strava_upload_id   TEXT,
+    strava_activity_id INTEGER,
+    sport              TEXT,
+    uploaded_at        REAL NOT NULL,
+    status             TEXT NOT NULL
+);
 """
 
 
@@ -135,7 +157,7 @@ class Sample:
     cadence_raw: int | None = None
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _INIT_LOCK = threading.Lock()
 
 
