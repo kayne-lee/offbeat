@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 
 /** A web-native surface panel with a clean header row and body. */
-export function Panel({ title, subtitle, left, right, className = "", children }: {
+export function Panel({ title, left, right, className = "", children }: {
   title: ReactNode;
-  subtitle?: ReactNode;
   left?: ReactNode;
   right?: ReactNode;
   className?: string;
@@ -13,10 +12,7 @@ export function Panel({ title, subtitle, left, right, className = "", children }
     <div className={`panel${className ? ` ${className}` : ""}`}>
       <div className="panel-head">
         {left}
-        <div className="panel-heading">
-          <span className="panel-title">{title}</span>
-          {subtitle && <span className="panel-sub">{subtitle}</span>}
-        </div>
+        <span className="panel-title">{title}</span>
         <span className="panel-spacer" />
         {right}
       </div>

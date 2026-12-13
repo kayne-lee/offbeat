@@ -48,6 +48,32 @@ async function loadBundle(): Promise<StaticBundle> {
 
 export const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === "1";
 
+function normalizeStatus(raw: StatusState | Record<string, unknown>): StatusState {
+  if (raw && typeof raw === "object" && "strap" in raw && raw.strap) {
+    return raw as StatusState;
+  }
+  const s = raw as Record<string, unknown>;
+  return {
+    running: false,
+    ok: true,
+    simulated: true,
+    checked_at: (typeof s.checked_at === "number" ? s.checked_at : null) ?? Math.floor(Date.now() / 1000) - 300,
+    error: null,
+    error_kind: null,
+    strap: {
+      name: (typeof s.name === "string" ? s.name : null) ?? "WHOOP 5.0 (demo)",
+      battery_pct: typeof s.battery_pct === "number" ? s.battery_pct : null,
+      firmware: typeof s.firmware === "string" ? s.firmware : null,
+      unsynced_h: typeof s.unsynced_h === "number"
+        ? s.unsynced_h
+        : typeof s.unsynced_hours === "number"
+          ? s.unsynced_hours
+          : null,
+      memory_days: typeof s.memory_days === "number" ? s.memory_days : null,
+    },
+  };
+}
+
 export const staticDemoApi = {
   async summary(days: number): Promise<Summary> {
     const b = await loadBundle();
@@ -115,10 +141,11 @@ export const staticDemoApi = {
     return (await loadBundle()).info;
   },
   async strap(): Promise<StrapSnapshot> {
-    return (await loadBundle()).strap;
+    const b = await loadBundle();
+    return { ...b.strap, status: normalizeStatus(b.strap.status) };
   },
   async checkStrap(): Promise<StatusState & { busy?: StrapOp }> {
-    return (await loadBundle()).strap.status;
+    return normalizeStatus((await loadBundle()).strap.status);
   },
   async alarmState(): Promise<AlarmState> {
     return {
@@ -148,7 +175,12 @@ export const staticDemoApi = {
     };
   },
   async startLive(): Promise<LiveState & { busy?: StrapOp }> {
-    return { ...(await loadBundle()).strap.live, error: "Live heart rate requires running `offbeat web` locally." };
+    return {
+      ...(await loadBundle()).strap.live,
+      running: false,
+      phase: "failed",
+      error: "Live heart rate requires running `offbeat web` locally.",
+    };
   },
   async stopLive(): Promise<LiveState> {
     return (await loadBundle()).strap.live;

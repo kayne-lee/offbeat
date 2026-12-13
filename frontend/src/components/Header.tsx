@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { StrapOp, SyncState } from "../api";
 import { IS_STATIC_DEMO } from "../staticDemo";
 import { ago, fmtDateTime, isNum } from "../format";
@@ -110,12 +111,17 @@ export function Header({ view, onNavigate, demo, sync, busy, lastSync, unsyncedH
   ].filter(Boolean).join(" ");
 
   const themeTitle = `Theme: ${THEME_LABEL[pref]} (switch to ${THEME_LABEL[nextPref]})`;
+  const navClick = (next: ViewId) => (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onNavigate(next);
+  };
 
   return (
     <header className="site-header">
       <div className="headerbar wrap">
         <div className="glass" aria-hidden="true" />
-        <a className="brand" href="#today" onClick={() => onNavigate("today")} aria-label="Offbeat home">
+        <a className="brand" href="#today" onClick={navClick("today")} aria-label="Offbeat home">
           <Mark />
           <span>Offbeat</span>
           {demo && <span className="badge mono">demo</span>}
@@ -127,7 +133,7 @@ export function Header({ view, onNavigate, demo, sync, busy, lastSync, unsyncedH
               href={`#${s.id}`}
               className={view === s.id ? "is-active" : undefined}
               aria-current={view === s.id ? "page" : undefined}
-              onClick={() => onNavigate(s.id)}
+              onClick={navClick(s.id)}
             >
               {s.label}
             </a>
@@ -139,12 +145,12 @@ export function Header({ view, onNavigate, demo, sync, busy, lastSync, unsyncedH
           </button>
           {demo ? (
             IS_STATIC_DEMO ? (
-              <a className="pill pill-dark" href="https://github.com/kayne-lee/offbeat" title="Install Offbeat locally to connect your strap">
+              <a className="pill pill-dark" href="https://github.com/kayne-lee/offbeat" aria-label="Get Offbeat" title="Install Offbeat locally to connect your strap">
                 <span className="sync-label-full">Get Offbeat</span>
                 <span className="sync-label-short" aria-hidden="true">Install</span>
               </a>
             ) : (
-              <a className="pill pill-dark" href="#data" onClick={() => onNavigate("data")} aria-label="Demo · Try strap" title="Try simulated strap status & live heart rate in demo mode">
+              <a className="pill pill-dark" href="#data" onClick={navClick("data")} aria-label="Demo · Try strap" title="Try simulated strap status & live heart rate in demo mode">
                 <span className="sync-dot" aria-hidden="true" />
                 <span className="sync-label-full">Demo · Try strap</span>
                 <span className="sync-label-short" aria-hidden="true">Try strap</span>
@@ -168,7 +174,7 @@ export function Header({ view, onNavigate, demo, sync, busy, lastSync, unsyncedH
             href={`#${s.id}`}
             className={view === s.id ? "is-active" : undefined}
             aria-current={view === s.id ? "page" : undefined}
-            onClick={() => onNavigate(s.id)}
+            onClick={navClick(s.id)}
           >
             {s.label}
           </a>

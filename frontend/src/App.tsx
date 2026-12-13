@@ -64,6 +64,7 @@ export function App() {
 
   useEffect(() => {
     const onHash = () => {
+      if (window.location.hash.toLowerCase() === "#main") return;
       const parsed = parseHash(window.location.hash);
       setView(parsed.view);
       if (parsed.openSetup) setSetupOpen(true);
@@ -85,7 +86,7 @@ export function App() {
     if (s.error) {
       const guided = s.error_kind && KIND_TITLE[s.error_kind];
       setToast(guided
-        ? { title: KIND_TITLE[s.error_kind!], body: "", link: { href: "#data", text: "See what to do" } }
+        ? { title: KIND_TITLE[s.error_kind!], body: "", link: { href: "#strap", text: "See what to do" } }
         : { title: "Couldn't sync the strap", body: s.error });
     } else {
       setToast({ title: s.message ?? "Sync complete", body: `${s.records.toLocaleString()} new records saved on this Mac.`, autoHide: 6000 });
@@ -154,6 +155,9 @@ export function App() {
   const closeSetup = useCallback(() => {
     setSetupOpen(false);
     setSetupDismissed(true);
+    if (window.location.hash.toLowerCase() === "#setup") {
+      history.replaceState(null, "", "#today");
+    }
   }, [setSetupDismissed]);
 
   const syncNow = useCallback(() => { setToast(null); start(); }, [start]);
@@ -162,7 +166,9 @@ export function App() {
 
   return (
     <>
-      <a className="skip" href="#main">Skip to content</a>
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>
+        Skip to content
+      </a>
       <Header
         view={view}
         onNavigate={navigate}
@@ -173,7 +179,7 @@ export function App() {
         unsyncedH={strap.status?.ok ? strap.status.strap?.unsynced_h ?? null : null}
         onSync={syncNow}
       />
-      <main id="main">
+      <main id="main" tabIndex={-1}>
         {staleServer && (
           <div className="wrap stale-banner" role="alert">
             <span className="normal-banner-tag mono">Restart required</span>

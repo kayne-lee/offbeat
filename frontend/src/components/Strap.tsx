@@ -1,6 +1,7 @@
 import type { Info, LiveReading, LiveState, StatusState, StrapOp, SyncState } from "../api";
 import { ago, fmtBytes, fmtClock, fmtDateTime, fmtDuration, isNum, niceTicks } from "../format";
 import { useElapsed, useWidth } from "../hooks";
+import { IS_STATIC_DEMO } from "../staticDemo";
 import { PairingHelp } from "./PairingHelp";
 import { Panel } from "./Panel";
 
@@ -212,11 +213,17 @@ function LivePanel({ demo, state, readings, error, busy, onStart, onStop }: {
           {running ? (
             <button type="button" className="btn btn-dark" onClick={onStop}>Stop</button>
           ) : (
-            <button type="button" className="btn btn-dark" onClick={onStart} disabled={!!busyMsg}>Start live heart rate</button>
+            <button type="button" className="btn btn-dark" onClick={onStart} disabled={IS_STATIC_DEMO || !!busyMsg}>
+              Start live heart rate
+            </button>
           )}
         </div>
         {busyMsg && !running && <p className="muted small">{busyMsg} Live heart rate can start when it finishes.</p>}
-        {demo && <p className="muted small">Demo mode: these readings are made up; no strap is contacted.</p>}
+        {IS_STATIC_DEMO ? (
+          <p className="muted small">Live heart rate requires running <span className="mono">offbeat web</span> locally on your Mac.</p>
+        ) : demo ? (
+          <p className="muted small">Demo mode: these readings are made up; no strap is contacted.</p>
+        ) : null}
         {!demo && !running && <p className="muted small">Stops on its own after 15 minutes, or when you leave the page.</p>}
         {state?.warning && <div className="notice notice-warn" role="status">{state.warning}</div>}
         {error && <p className="error-text small" role="alert">{error}</p>}

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { api, type ImportResult, type Info, type RecoveryModelInfo, type StravaStatus } from "../api";
 import { addDays, fmtBytes, fmtDate, isNum, isoDate } from "../format";
 import { useElapsed, useSummaryJob } from "../hooks";
+import { IS_STATIC_DEMO } from "../staticDemo";
 import { RANGES } from "./Trends";
 import { Panel } from "./Panel";
 
@@ -116,19 +117,27 @@ function ExportPanel({ demo }: { demo: boolean }) {
         </div>
         {(bad || tooLong) && <p className="error-text small" role="alert">{bad ? "Pick a start date before the end date." : "Pick at most 400 days."}</p>}
         <div className="actions">
-          <a className={`btn btn-dark${bad || tooLong ? " is-disabled" : ""}`} aria-disabled={bad || tooLong}
-            href={bad || tooLong ? undefined : api.exportUrl("daily", start, end)} download>
+          <a className={`btn btn-dark${IS_STATIC_DEMO || bad || tooLong ? " is-disabled" : ""}`} aria-disabled={IS_STATIC_DEMO || bad || tooLong}
+            href={IS_STATIC_DEMO || bad || tooLong ? undefined : api.exportUrl("daily", start, end)}
+            download={IS_STATIC_DEMO || bad || tooLong ? undefined : true}>
             Download daily.csv
           </a>
-          <a className={`btn btn-ghost${bad || tooLong ? " is-disabled" : ""}`} aria-disabled={bad || tooLong}
-            href={bad || tooLong ? undefined : api.exportUrl("seconds", start, end)} download>
+          <a className={`btn btn-ghost${IS_STATIC_DEMO || bad || tooLong ? " is-disabled" : ""}`} aria-disabled={IS_STATIC_DEMO || bad || tooLong}
+            href={IS_STATIC_DEMO || bad || tooLong ? undefined : api.exportUrl("seconds", start, end)}
+            download={IS_STATIC_DEMO || bad || tooLong ? undefined : true}>
             Download seconds.csv
           </a>
         </div>
         <p className="muted small">
-          {days > 0 && !tooLong ? `${days} ${days === 1 ? "day" : "days"}. ` : ""}
-          seconds.csv has a row per second the strap recorded (about 86,000 a day), so long ranges are large.
-          {demo && " Demo mode: files are made-up data and named offbeat-demo-…"}
+          {IS_STATIC_DEMO ? (
+            <>CSV export runs locally via <span className="mono">offbeat web</span> or <span className="mono">offbeat export</span>.</>
+          ) : (
+            <>
+              {days > 0 && !tooLong ? `${days} ${days === 1 ? "day" : "days"}. ` : ""}
+              seconds.csv has a row per second the strap recorded (about 86,000 a day), so long ranges are large.
+              {demo && " Demo mode: files are made-up data and named offbeat-demo-…"}
+            </>
+          )}
         </p>
       </div>
     </Panel>
