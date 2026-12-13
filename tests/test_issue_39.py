@@ -112,14 +112,18 @@ def test_parse_alarm_time_input():
     # 23:30 is today
     ts_tod = alarm.parse_alarm_time_input("23:30", now=now)
     assert dt.datetime.fromtimestamp(ts_tod, tz) == dt.datetime(2026, 12, 13, 23, 30, tzinfo=tz)
-    # ISO datetime
+    # ISO datetime (local and UTC 'Z')
     ts_iso = alarm.parse_alarm_time_input("2026-12-15T06:45", now=now)
     assert dt.datetime.fromtimestamp(ts_iso, tz) == dt.datetime(2026, 12, 15, 6, 45, tzinfo=tz)
+    ts_z = alarm.parse_alarm_time_input("2026-12-15T06:45:00Z", now=now)
+    assert dt.datetime.fromtimestamp(ts_z, tz) == dt.datetime(2026, 12, 15, 6, 45, tzinfo=tz)
     # Raw unix timestamp
     assert alarm.parse_alarm_time_input("1765700000", now=now) == 1_765_700_000
-    # Invalid
+    # Invalid & out-of-range
     with pytest.raises(ValueError):
         alarm.parse_alarm_time_input("25:99", now=now)
+    with pytest.raises(ValueError):
+        alarm.parse_alarm_time_input("1999-01-01T07:00:00Z", now=now)
 
 
 def test_parse_get_alarm_body_variants():

@@ -245,6 +245,8 @@ async def _alarm(args) -> int:
             )
         else:
             return _fail(args, "invalid_action", f"unknown alarm action: {args.action}")
+    except ValueError as e:
+        return _fail(args, "invalid_argument", str(e))
     except strap.error_types() as e:
         return _fail(args, *strap.describe_error(e))
 

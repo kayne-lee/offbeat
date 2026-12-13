@@ -120,13 +120,17 @@ def parse_alarm_time_input(spec: str, now: dt.datetime | None = None) -> int:
         if target <= ref:
             target += dt.timedelta(days=1)
         return int(target.timestamp())
+    iso_text = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
     try:
-        parsed = dt.datetime.fromisoformat(text)
+        parsed = dt.datetime.fromisoformat(iso_text)
     except ValueError as e:
         raise ValueError(f"Invalid alarm time {spec!r}; use HH:MM (24-hour) or YYYY-MM-DDTHH:MM.") from e
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=tz)
-    return int(parsed.timestamp())
+    ts = int(parsed.timestamp())
+    if not (MIN_PLAUSIBLE_UNIX_S <= ts <= 0xFFFFFFFF):
+        raise ValueError(f"Alarm timestamp out of valid range: {spec!r}")
+    return ts
 
 
 def format_alarm_timestamp(unix_s: int | None, tz=None) -> tuple[str | None, str | None]:

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { api, type Day, type DetectedActivity, type NormalDay, type NormalMetric, type RecoveryModelInfo, type Summary } from "../api";
-import { fmtH, fmtLong, fmtNum, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
-import { useDayMinutes } from "../hooks";
+import { fmtH, fmtLong, fmtNum, hasData, hm, isNum, zone, ZONE_NAME, type Zone } from "../format";
+import { useDayMinutes, useStages } from "../hooks";
+import { exportShareCard } from "../shareCard";
 import { HeartRateChart } from "./HeartRateChart";
 import { SleepStagesChart } from "./SleepStagesChart";
 import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
@@ -83,9 +84,24 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   const m = normal?.metrics ?? {};
   const rec = recoverySub(d, z, recoveryModel);
   const { activities, sportCatalog, refresh: refreshDay } = useDayMinutes(day?.date ?? null, reloadKey);
+  const shouldFetchStages = !!day && (summary.demo || day.source === "strap");
+  const { stages } = useStages(shouldFetchStages ? day!.date : null, reloadKey);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<DismissedWorkout | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [shareState, setShareState] = useState<"idle" | "saving" | "saved">("idle");
+
+  const handleShareCard = async () => {
+    if (!day || shareState === "saving") return;
+    setShareState("saving");
+    try {
+      await exportShareCard(day, stages);
+      setShareState("saved");
+      setTimeout(() => setShareState("idle"), 2000);
+    } catch {
+      setShareState("idle");
+    }
+  };
 
   const undoDismiss = async () => {
     if (!dismissed) return;
@@ -134,12 +150,35 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
     </div>
   );
 
+  const sourceTag = day?.source === "whoop"
+    ? <span className="source-tag mono" title="WHOOP's own scores, from your imported export">from WHOOP export</span>
+    : day?.source === "strap"
+      ? <span className="source-tag mono" title="Computed on this Mac from the strap's records">from strap</span>
+      : null;
+
+  const right = (day && hasData(day)) || sourceTag ? (
+    <div className="today-head-right">
+      {day && hasData(day) && (
+        <button
+          type="button"
+          className="share-btn mono"
+          onClick={handleShareCard}
+          disabled={shareState === "saving"}
+          title="Download a privacy-safe PNG summary card"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M8 2v8M5 5l3-3 3 3M3 10.5V13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-2.5" />
+          </svg>
+          {shareState === "saving" ? "Saving…" : shareState === "saved" ? "Saved" : "Share card"}
+        </button>
+      )}
+      {sourceTag}
+    </div>
+  ) : undefined;
+
   return (
     <div className="backdrop backdrop-sky">
-      <Window title={day ? fmtLong(day.date) : "Today"} left={nav}
-        right={day?.source === "whoop"
-          ? <span className="source-tag mono" title="WHOOP's own scores, from your imported export">from WHOOP export</span>
-          : day?.source === "strap" ? <span className="source-tag mono" title="Computed on this Mac from the strap's records">from strap</span> : undefined}>
+      <Window title={day ? fmtLong(day.date) : "Today"} left={nav} right={right}>
         <div className="window-body">
           {normal && normal.flags.length > 0 && (
             <div className="normal-banner" role="status">
@@ -235,7 +274,7 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
               </div>
             )}
           </div>
-          <SleepStagesChart day={day} reloadKey={reloadKey} demo={summary.demo} />
+          <SleepStagesChart day={day} reloadKey={reloadKey} demo={summary.demo} stages={stages} />
         </div>
       </Window>
     </div>
