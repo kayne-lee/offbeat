@@ -42,7 +42,7 @@ jobs:
         working-directory: macos
         run: |
           swift build -Xswiftc -warnings-as-errors
-          swift test
+          swift test -Xswiftc -warnings-as-errors
       - name: Build and package universal DMG
         env:
           OFFBEAT_ARCH: universal

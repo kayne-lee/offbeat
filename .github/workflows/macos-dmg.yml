@@ -25,12 +25,13 @@ jobs:
         working-directory: macos
         run: |
           swift build -Xswiftc -warnings-as-errors
-          swift test
+          swift test -Xswiftc -warnings-as-errors
 
       - name: Build and package universal DMG
         env:
           OFFBEAT_ARCH: universal
-        run: bash macos/scripts/build-dmg.sh "${{ inputs.version || '0.1.2' }}"
+          OFFBEAT_VERSION: ${{ inputs.version || '0.1.2' }}
+        run: bash macos/scripts/build-dmg.sh "$OFFBEAT_VERSION"
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4

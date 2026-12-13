@@ -40,7 +40,7 @@ jobs:
         working-directory: macos
         run: |
           swift build -Xswiftc -warnings-as-errors
-          swift test
+          swift test -Xswiftc -warnings-as-errors
 
   wheel:
     runs-on: ubuntu-latest

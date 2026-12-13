@@ -37,9 +37,9 @@ esac
 
 echo "==> Building ${APP_NAME} v${VERSION} (release, arch=${ARCH})..."
 cd "$MACOS_DIR"
-swift build -c release "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}"
+swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
 
-BIN_DIR="$(swift build -c release "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}" --show-bin-path)"
+BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 BIN_PATH="$BIN_DIR/${APP_NAME}"
 if [[ ! -x "$BIN_PATH" ]]; then
   echo "error: release binary not found at $BIN_PATH" >&2
