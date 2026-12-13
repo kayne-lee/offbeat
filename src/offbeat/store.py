@@ -7,12 +7,38 @@ import math
 import os
 import sqlite3
 import struct
+import sys
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_DB = Path(os.environ.get("OFFBEAT_DB", Path.home() / "Library" / "Application Support" / "offbeat" / "offbeat.db"))
+
+def default_db_path(
+    platform: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Path:
+    """OS-appropriate default SQLite path, overridable via OFFBEAT_DB."""
+    environ = os.environ if env is None else env
+    override = environ.get("OFFBEAT_DB")
+    if override:
+        return Path(override)
+    plat = sys.platform if platform is None else platform
+    h = Path.home() if home is None else home
+    if plat == "darwin":
+        return h / "Library" / "Application Support" / "offbeat" / "offbeat.db"
+    if plat.startswith("win"):
+        local = environ.get("LOCALAPPDATA")
+        base = Path(local) if local else (h / "AppData" / "Local")
+        return base / "offbeat" / "offbeat.db"
+    xdg = environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else (h / ".local" / "share")
+    return base / "offbeat" / "offbeat.db"
+
+
+DEFAULT_DB = default_db_path()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS frames (

@@ -1,4 +1,5 @@
 import type {
+  AlarmState,
   DayDetail,
   ImportResult,
   Info,
@@ -115,6 +116,33 @@ export const staticDemoApi = {
   },
   async checkStrap(): Promise<StatusState & { busy?: StrapOp }> {
     return (await loadBundle()).strap.status;
+  },
+  async alarmState(): Promise<AlarmState> {
+    return {
+      running: false, action: null, ok: null, enabled: null, alarm_unix_s: null, alarm_time: null,
+      alarm_iso: null, error: null, error_kind: null, updated_at: null, simulated: true,
+    };
+  },
+  async setAlarm(time: string): Promise<AlarmState> {
+    return {
+      running: false, action: "set", ok: false, enabled: null, alarm_unix_s: null, alarm_time: time,
+      alarm_iso: null, error: "Run `offbeat web` locally to set the strap haptic alarm.", error_kind: "error",
+      updated_at: Date.now() / 1000, simulated: true,
+    };
+  },
+  async checkAlarm(): Promise<AlarmState> {
+    return {
+      running: false, action: "show", ok: false, enabled: null, alarm_unix_s: null, alarm_time: null,
+      alarm_iso: null, error: "Run `offbeat web` locally to read the strap haptic alarm.", error_kind: "error",
+      updated_at: Date.now() / 1000, simulated: true,
+    };
+  },
+  async disableAlarm(): Promise<AlarmState> {
+    return {
+      running: false, action: "off", ok: false, enabled: null, alarm_unix_s: null, alarm_time: null,
+      alarm_iso: null, error: "Run `offbeat web` locally to disable the strap haptic alarm.", error_kind: "error",
+      updated_at: Date.now() / 1000, simulated: true,
+    };
   },
   async startLive(): Promise<LiveState & { busy?: StrapOp }> {
     return { ...(await loadBundle()).strap.live, error: "Live heart rate requires running `offbeat web` locally." };
