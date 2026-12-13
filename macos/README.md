@@ -17,7 +17,7 @@ swift run Offbeat
 
 ## Keyboard Shortcuts
 
-- `⌘1`–`⌘5`: Switch between Today, Trends, Life, Nights, and Strap & Sync
+- `⌘1`–`⌘5`: Switch between Today, Trends, Life, Nights, and Strap & Data
 - `⌘R`: Refresh data from SQLite
 - `⌘⇧S`: Sync WHOOP strap now
 - `⌘,`: Open Settings (CLI path, DB path, auto-sync interval, Launch at Login, Demo Mode)
@@ -25,11 +25,16 @@ swift run Offbeat
 ## Package `.dmg` (Free, Open-Source)
 
 ```bash
-cd macos
-./scripts/build-dmg.sh
+bash macos/scripts/build-dmg.sh 0.1.2
 ```
 
-This builds a release binary, assembles `dist/Offbeat.app` (bundle ID `dev.getoffbeat.Offbeat`), ad-hoc signs it (`codesign --force --deep --sign -`), and packages `dist/Offbeat-macOS.dmg`.
+This builds a universal (`arm64` + `x86_64`) release binary, bundles `Resources/AppIcon.icns`, assembles `macos/dist/Offbeat.app` (bundle ID `dev.getoffbeat.Offbeat`), ad-hoc signs and verifies it (`codesign --verify --deep --strict`), and packages `macos/dist/Offbeat-macOS.dmg`.
+
+For a faster single-architecture local build, set `OFFBEAT_ARCH=native`:
+
+```bash
+OFFBEAT_ARCH=native bash macos/scripts/build-dmg.sh 0.1.2
+```
 
 ### First-Launch Gatekeeper Note
 
