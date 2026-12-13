@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { api, type ImportResult, type Info, type StravaStatus } from "../api";
-import { addDays, fmtBytes, fmtDate, isoDate } from "../format";
+import { api, type ImportResult, type Info, type RecoveryModelInfo, type StravaStatus } from "../api";
+import { addDays, fmtBytes, fmtDate, isNum, isoDate } from "../format";
 import { useElapsed, useSummaryJob } from "../hooks";
 import { RANGES } from "./Trends";
 import { Window } from "./Window";
@@ -314,8 +314,40 @@ function StravaWindow({ demo, onChanged }: { demo: boolean; onChanged: () => voi
   );
 }
 
-function SettingsWindow({ info, defaultDays, setDefaultDays, onSetup }: {
+function RecoveryModelRow({ model }: { model: RecoveryModelInfo | null }) {
+  if (!model) return null;
+  const personal = model.model === "personal";
+  const hasMae = isNum(model.val_mae_personal) && isNum(model.val_mae_default);
+  return (
+    <div className="recovery-model-row">
+      <div className="recovery-model-head">
+        <span className={`conn${personal ? " is-ok" : ""}`}>
+          <i aria-hidden="true" />
+          <strong>Recovery model: {personal ? "Personal" : "Default formula"}</strong>
+        </span>
+        {personal && isNum(model.n_total) && (
+          <span className="mono muted small">{model.n_total} nights</span>
+        )}
+      </div>
+      <p className="muted small">
+        {personal ? (
+          hasMae
+            ? `Held-out MAE ${model.val_mae_personal!.toFixed(1)} pts vs ${model.val_mae_default!.toFixed(1)} default.`
+            : "Fitted to your imported WHOOP history."
+        ) : (
+          <>
+            {model.reason ? `${model.reason}. ` : ""}
+            Run <span className="mono">offbeat calibrate</span> after importing a WHOOP export to fit a personal model.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function SettingsWindow({ info, recoveryModel, defaultDays, setDefaultDays, onSetup }: {
   info: Info | null;
+  recoveryModel: RecoveryModelInfo | null;
   defaultDays: number;
   setDefaultDays: (n: number) => void;
   onSetup: () => void;
@@ -327,6 +359,14 @@ function SettingsWindow({ info, defaultDays, setDefaultDays, onSetup }: {
           <div><dt className="label">Database</dt><dd className="mono path">{info?.demo ? "Not used in demo mode" : info?.db ?? "-"}</dd></div>
           <div><dt className="label">Size</dt><dd className="mono">{info?.demo ? "-" : fmtBytes(info?.db_bytes)}</dd></div>
           <div><dt className="label">Version</dt><dd className="mono">offbeat {info?.version ?? "-"}{info?.demo ? " · demo" : ""}</dd></div>
+          <div>
+            <dt className="label">Recovery model</dt>
+            <dd>
+              {!recoveryModel ? "-" : recoveryModel.model === "personal"
+                ? `Personal${isNum(recoveryModel.val_mae_personal) ? ` (MAE ${recoveryModel.val_mae_personal.toFixed(1)} pts)` : ""}`
+                : "Default (run offbeat calibrate)"}
+            </dd>
+          </div>
           <div><dt className="label">Summary model</dt><dd>{info ? info.ml_available ? "Installed" : "Not installed (ml extra)" : "-"}</dd></div>
         </dl>
         <div className="field">
@@ -349,9 +389,10 @@ function SettingsWindow({ info, defaultDays, setDefaultDays, onSetup }: {
   );
 }
 
-export function DataTools({ demo, info, onImported, defaultDays, setDefaultDays, onSetup }: {
+export function DataTools({ demo, info, recoveryModel, onImported, defaultDays, setDefaultDays, onSetup }: {
   demo: boolean;
   info: Info | null;
+  recoveryModel: RecoveryModelInfo | null;
   onImported: () => void;
   defaultDays: number;
   setDefaultDays: (n: number) => void;
@@ -372,12 +413,13 @@ export function DataTools({ demo, info, onImported, defaultDays, setDefaultDays,
               <p className="tool-lede">The export WHOOP emailed you: their recovery, HRV, sleep and strain for every day, plus
                 sleeps, workouts and journal answers. Importing it again replaces rows rather than duplicating them.</p>
               <ImportDrop demo={demo} maxUpload={info?.max_upload} onImported={onImported} />
+              <RecoveryModelRow model={recoveryModel} />
             </div>
           </Window>
           <ExportWindow demo={demo} />
           <SummaryWindow demo={demo} />
           <StravaWindow demo={demo} onChanged={onImported} />
-          <SettingsWindow info={info} defaultDays={defaultDays} setDefaultDays={setDefaultDays} onSetup={onSetup} />
+          <SettingsWindow info={info} recoveryModel={recoveryModel} defaultDays={defaultDays} setDefaultDays={setDefaultDays} onSetup={onSetup} />
         </div>
       </div>
     </section>

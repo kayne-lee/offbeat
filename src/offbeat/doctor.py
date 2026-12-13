@@ -44,11 +44,18 @@ def check_python() -> Check:
     return Check("python", OK, f"Python {version}")
 
 
-def check_platform() -> Check:
-    if sys.platform != "darwin":
-        return Check("platform", WARN, f"{sys.platform}: Offbeat is built and tested for macOS only",
-                     "Use a Mac to sync a strap.")
-    return Check("platform", OK, "macOS")
+def check_platform(platform: str | None = None) -> Check:
+    plat = sys.platform if platform is None else platform
+    if plat == "darwin":
+        return Check("platform", OK, "macOS")
+    if plat.startswith("linux"):
+        return Check("platform", WARN, "Linux (experimental BLE support via BlueZ)",
+                     "See docs/linux-windows-ble.md for BlueZ / Raspberry Pi pairing setup.")
+    if plat.startswith("win"):
+        return Check("platform", WARN, "Windows (experimental BLE support via WinRT)",
+                     "See docs/linux-windows-ble.md for Windows Bluetooth pairing setup.")
+    return Check("platform", WARN, f"{plat}: untested platform",
+                 "macOS is primary; Linux (BlueZ) and Windows (WinRT) are experimental (see docs/linux-windows-ble.md).")
 
 
 def check_uv() -> Check:
@@ -99,8 +106,10 @@ def run_probe(scan_timeout: float, connect: bool) -> dict:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               timeout=scan_timeout + PROBE_EXTRA_SECONDS)
     except subprocess.TimeoutExpired:
+        hint = ("a macOS permission or pairing dialog may be waiting." if sys.platform == "darwin"
+                else "the Bluetooth adapter or pairing agent may be busy.")
         return {**failed, "error": "bluetooth_timeout",
-                "message": "Bluetooth didn't answer in time; a macOS permission or pairing dialog may be waiting."}
+                "message": f"Bluetooth didn't answer in time; {hint}"}
     try:
         return json.loads(done.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -125,12 +134,17 @@ def check_bluetooth(scan_timeout: float, connect: bool, enabled: bool) -> list[C
                 Check("strap_paired", SKIP, "needs a visible strap")]
     visible = Check("strap_visible", OK, "a strap is nearby")
     paired = found.get("paired")
+    host_label = "this Mac" if sys.platform == "darwin" else "this computer"
     if paired:
-        return [bluetooth, visible, Check("strap_paired", OK, "this Mac is paired with the strap")]
+        return [bluetooth, visible, Check("strap_paired", OK, f"{host_label} is paired with the strap")]
     if paired is False:
+        pair_fix = (
+            "Put the strap on its charger until it flashes blue, then run `offbeat status`."
+            if sys.platform == "darwin" else
+            "Pair the strap in your OS Bluetooth settings (or `bluetoothctl` on Linux), then run `offbeat status`."
+        )
         return [bluetooth, visible,
-                Check("strap_paired", WARN, "this Mac isn't paired with the strap",
-                      "Put the strap on its charger until it flashes blue, then run `offbeat status`.")]
+                Check("strap_paired", WARN, f"{host_label} isn't paired with the strap", pair_fix)]
     if not connect:
         return [bluetooth, visible, Check("strap_paired", SKIP, "not checked (--no-connect)")]
     return [bluetooth, visible, Check("strap_paired", WARN, found.get("message") or "couldn't check pairing",

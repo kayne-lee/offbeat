@@ -32,6 +32,15 @@ export function Nights({ days, normals, selected, filter, setFilter, onPick }: {
       </div>
       <div className="backdrop backdrop-dusk">
         <Window title="Nights" className="finder" right={<span className="count mono">{shown.length} of {rows.length}</span>}>
+          <div className="nights-filter-bar" role="group" aria-label="Filter nights by recovery">
+            {TAGS.map((t) => (
+              <button key={t.zone} type="button" className="filter-pill" aria-pressed={filter === t.zone}
+                onClick={() => setFilter(t.zone)}>
+                <i className={`tag-dot ${t.zone === "all" ? "tag-all" : `zone-${t.zone}`}`} aria-hidden="true" />
+                {t.label}
+              </button>
+            ))}
+          </div>
           <div className="finder-body">
             <aside className="sidebar" aria-label="Filters">
               <p className="side-head">Favorites</p>

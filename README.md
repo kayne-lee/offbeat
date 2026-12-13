@@ -86,7 +86,8 @@ offbeat cycle status # opt-in menstrual cycle & skin-temp shift insights
 offbeat import my_whoop_data_YYYY_MM_DD.zip   # bring in the export WHOOP emailed you
 offbeat calibrate    # tune recovery to your imported WHOOP export
 offbeat live         # live heart rate
-offbeat export       # daily.csv + seconds.csv for your own analysis
+offbeat alarm show   # haptic smart alarm over BLE (`alarm set 07:00`, `alarm off`)
+offbeat export       # daily.csv + seconds.csv (`--format tcx` or `--format apple-health-json`)
 offbeat summarize    # written summary from a local Hugging Face model (install with `uv tool install 'offbeat[ml]'`)
 ```
 
@@ -355,14 +356,15 @@ reverse-engineering work that library builds on.
 | **WHOOP 5.0 / MG** | Supported (alpha) | Tested over Bluetooth on macOS; please open a compatibility report with your firmware version |
 | **WHOOP 4.0** | Not supported | Uses a different Bluetooth protocol |
 | **macOS (Apple Silicon & Intel)** | Supported | CoreBluetooth via `bleak`; tested on Python 3.10–3.13 |
-| **Linux / Windows** | Experimental / untested | `bleak` is cross-platform, but pairing and default DB paths are currently macOS-focused ([#39](https://github.com/kayne-lee/offbeat/issues/39)) |
+| **Linux / Windows** | Experimental | BlueZ (Linux / Raspberry Pi) & WinRT (Windows); OS-aware DB paths & pairing errors — see [docs/linux-windows-ble.md](docs/linux-windows-ble.md) |
 
 ## FAQ
 
 - **Does it work with WHOOP 4.0?** No — WHOOP 4.0 uses a different BLE protocol. Offbeat targets WHOOP 5.0 / MG.
 - **Can I use Offbeat alongside the official WHOOP app?** Not simultaneously. The strap talks to one paired device at a time and deletes history once acknowledged, so whichever app syncs first gets the data.
 - **Will using Offbeat affect my WHOOP account?** Offbeat never talks to WHOOP's servers, never sends credentials, and only sends read and acknowledge commands over local Bluetooth to hardware you own. See [DISCLAIMER.md](DISCLAIMER.md).
-- **Does it work on Linux or Windows?** Not officially yet — macOS is the only verified platform today, though Linux (BlueZ / Raspberry Pi hub) and Windows support are on the roadmap.
+- **Does it work on Linux or Windows?** Experimental support is available via BlueZ on Linux/Raspberry Pi and WinRT on Windows — see [docs/linux-windows-ble.md](docs/linux-windows-ble.md). macOS remains the primary verified platform.
+- **Can I export to Strava, Garmin, Intervals.icu, or Apple Health?** Yes: `offbeat export --format tcx` writes standard TCX v2 XML workouts with 1 Hz HR, and `offbeat export --format apple-health-json` pairs with an Apple Shortcuts recipe ([docs/apple-health-shortcut.md](docs/apple-health-shortcut.md)).
 - **What happens to data on the strap when I sync?** Offbeat writes each chunk to SQLite *before* acknowledging it, and the strap frees that chunk once acknowledged. Always sync into your real database, never a throwaway `/tmp` file.
 
 ## Roadmap

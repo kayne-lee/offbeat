@@ -4,7 +4,7 @@ import { useElapsed, useWidth } from "../hooks";
 import { PairingHelp } from "./PairingHelp";
 import { Window } from "./Window";
 
-const OP_LABEL: Record<StrapOp, string> = { sync: "a sync", status: "a strap check", live: "live heart rate" };
+const OP_LABEL: Record<StrapOp, string> = { sync: "a sync", status: "a strap check", live: "live heart rate", alarm: "the haptic alarm" };
 
 export function busyNote(busy: StrapOp | null, self: StrapOp) {
   return busy && busy !== self ? `The strap is busy with ${OP_LABEL[busy]}.` : null;
