@@ -400,13 +400,13 @@ def _schedule(args) -> int:
 
 def _strava(args) -> int:
     import os
-    from .life import build_life_overview
     from .strava import (
         StravaClient,
         StravaDuplicateError,
         StravaError,
         load_strava_auth,
         run_local_oauth,
+        strap_workouts,
         strava_status,
     )
 
@@ -465,12 +465,11 @@ def _strava(args) -> int:
                 return 0
 
             if args.action == "upload":
-                ov = build_life_overview(store, days_count=max(args.days, 30))
-                workouts = [w for w in ov["workouts"] if w.get("source") == "strap"]
+                workouts = strap_workouts(store, days=args.days, workout_id=args.workout_id)
                 if args.workout_id:
                     targets = [w for w in workouts if w["id"] == args.workout_id]
                     if not targets:
-                        return _fail(args, "workout_not_found", f"strap workout {args.workout_id!r} not found in the last {max(args.days, 30)} days")
+                        return _fail(args, "workout_not_found", f"strap workout {args.workout_id!r} not found")
                 else:
                     cutoff = (dt.date.today() - dt.timedelta(days=max(1, args.days) - 1)).isoformat()
                     targets = [w for w in workouts if w["date"] >= cutoff]

@@ -48,7 +48,7 @@ from ..strava import (
     build_authorize_url,
     default_transport,
     load_strava_uploads,
-    save_strava_auth,
+    strap_workouts,
     strava_status as get_strava_status,
     strava_uploads_stamp,
 )
@@ -412,7 +412,6 @@ class App:
             raise ValueError("client_id and client_secret are required")
         store = Store(self.db)
         try:
-            save_strava_auth(store, client_id=cid, client_secret=csec)
             st = get_strava_status(store)
         finally:
             store.close()
@@ -456,8 +455,8 @@ class App:
         force = bool(body.get("force", False))
         store = Store(self.db)
         try:
-            ov = build_life_overview(store, days_count=days)
-            target = next((w for w in ov["workouts"] if w["id"] == wid and w.get("source") == "strap"), None)
+            workouts = strap_workouts(store, days=days, workout_id=wid)
+            target = next((w for w in workouts if w["id"] == wid), None)
             if target is None:
                 raise ValueError(f"Strap workout {wid!r} not found.")
             client = StravaClient(store, transport=self._strava_transport)

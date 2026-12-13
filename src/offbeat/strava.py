@@ -8,8 +8,10 @@ from __future__ import annotations
 import datetime as dt
 import html
 import json
+import re
 import secrets
 import sqlite3
+import statistics
 import threading
 import time
 import urllib.error
@@ -20,9 +22,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Callable
 
-from .activities import save_activity_feedback
-from .fitness import save_workout_label
-from .life import build_life_overview
+from .activities import PersonalSportModel, load_activity_feedback, save_activity_feedback
+from .fitness import detect_workouts, load_workout_labels, normalized_rhr, save_workout_label
+from .metrics import compute_days
+from .profile import load_profile
 from .store import Store
 from .tcx import build_tcx, map_offbeat_to_strava_sport, map_strava_to_offbeat_sport
 
@@ -223,6 +226,7 @@ def default_transport(
 
 def _encode_multipart(fields: dict[str, str], file_field: str, filename: str, content_type: str, file_bytes: bytes) -> tuple[bytes, str]:
     boundary = f"----offbeat-{uuid.uuid4().hex}"
+    clean_filename = re.sub(r"[^A-Za-z0-9._-]", "_", filename)
     parts: list[bytes] = []
     for key, val in fields.items():
         parts.append(
@@ -232,7 +236,7 @@ def _encode_multipart(fields: dict[str, str], file_field: str, filename: str, co
         )
     parts.append(
         f"--{boundary}\r\n"
-        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{clean_filename}"\r\n'
         f"Content-Type: {content_type}\r\n\r\n".encode("utf-8")
         + file_bytes
         + b"\r\n"
@@ -270,6 +274,61 @@ def build_authorize_url(client_id: str, redirect_uri: str, state: str, scope: st
         "state": state,
     })
     return f"{STRAVA_AUTHORIZE_URL}?{qs}"
+
+
+def strap_workouts(
+    store: Store,
+    *,
+    days: int = 30,
+    workout_id: str | None = None,
+    today: dt.date | None = None,
+    tz=None,
+) -> list[dict[str, Any]]:
+    """Detect strap workouts over the requested span (or around a specific strap:<ts> ID) without a 30-workout cap."""
+    tz = tz or dt.datetime.now().astimezone().tzinfo
+    ref_today = today or dt.date.today()
+
+    target_ts: int | None = None
+    if workout_id and workout_id.startswith("strap:"):
+        try:
+            target_ts = int(workout_id.split(":", 1)[1])
+        except ValueError:
+            target_ts = None
+
+    if target_ts is not None:
+        w_date = dt.datetime.fromtimestamp(target_ts, tz).date()
+        start_ts = int(dt.datetime.combine(w_date - dt.timedelta(days=1), dt.time(0), tz).timestamp())
+        end_ts = int(dt.datetime.combine(w_date + dt.timedelta(days=2), dt.time(0), tz).timestamp())
+        hr_ref_date = w_date
+    else:
+        span_days = max(1, int(days))
+        start_ts = int(dt.datetime.combine(ref_today - dt.timedelta(days=span_days - 1), dt.time(0), tz).timestamp())
+        end_ts = int(dt.datetime.combine(ref_today + dt.timedelta(days=1), dt.time(0), tz).timestamp())
+        hr_ref_date = ref_today
+
+    store.backfill_imu(start_ts, end_ts)
+    samples = store.samples(start_ts, end_ts)
+    if not samples:
+        return []
+
+    profile = load_profile(store)
+    recent_days = compute_days(store, 14, tz=tz, today=hr_ref_date, include_stages=False)
+    obs_max = [d.max_hr for d in recent_days if d.max_hr is not None]
+    hr_max = profile.max_hr_info(obs_max, today=hr_ref_date)["max_hr"]
+    rhrs = [r for d in recent_days if (r := normalized_rhr(d)) is not None]
+    rhr_med = statistics.median(rhrs) if rhrs else None
+
+    return detect_workouts(
+        samples,
+        profile,
+        hr_max,
+        rhr_med,
+        tz=tz,
+        labels=load_workout_labels(store),
+        today=hr_ref_date,
+        personal=PersonalSportModel.from_store(store),
+        feedback=load_activity_feedback(store),
+    )
 
 
 # --- StravaClient -----------------------------------------------------------------------------------------------
@@ -405,7 +464,7 @@ class StravaClient:
         token = self.ensure_access_token()
         strava_sport = map_offbeat_to_strava_sport(label)
         desc = " · ".join(p for p in (workout.get("notes"), "Recorded with Offbeat") if p)
-        safe_name = wid.replace(":", "_").replace("/", "_")
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", wid)
         body, content_type = _encode_multipart(
             {
                 "data_type": "tcx",
@@ -443,24 +502,37 @@ class StravaClient:
             status=up_status,
         )
 
-    def list_activities(self, *, after: int, before: int | None = None, per_page: int = 100) -> list[dict[str, Any]]:
+    def list_activities(
+        self,
+        *,
+        after: int,
+        before: int | None = None,
+        per_page: int = 100,
+        max_pages: int = 10,
+    ) -> list[dict[str, Any]]:
         token = self.ensure_access_token()
-        params: dict[str, Any] = {"after": int(after), "per_page": max(1, min(200, int(per_page)))}
-        if before is not None:
-            params["before"] = int(before)
-        url = f"{STRAVA_API_BASE}/athlete/activities?{urllib.parse.urlencode(params)}"
-        status, raw = self.transport(
-            "GET",
-            url,
-            {"Authorization": f"Bearer {token}", "Accept": "application/json"},
-            None,
-            30.0,
-        )
-        data = _parse_json(raw)
-        if status >= 400 or not isinstance(data, list):
-            msg = data.get("message") if isinstance(data, dict) else "failed to list activities"
-            raise StravaError(f"Strava activity fetch failed ({status}): {msg}", status=status)
-        return data
+        limit = max(1, min(200, int(per_page)))
+        activities: list[dict[str, Any]] = []
+        for page in range(1, max(1, int(max_pages)) + 1):
+            params: dict[str, Any] = {"after": int(after), "per_page": limit, "page": page}
+            if before is not None:
+                params["before"] = int(before)
+            url = f"{STRAVA_API_BASE}/athlete/activities?{urllib.parse.urlencode(params)}"
+            status, raw = self.transport(
+                "GET",
+                url,
+                {"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                None,
+                30.0,
+            )
+            data = _parse_json(raw)
+            if status >= 400 or not isinstance(data, list):
+                msg = data.get("message") if isinstance(data, dict) else "failed to list activities"
+                raise StravaError(f"Strava activity fetch failed ({status}): {msg}", status=status)
+            activities.extend(data)
+            if len(data) < limit:
+                break
+        return activities
 
     def pull_labels(
         self,
@@ -474,10 +546,9 @@ class StravaClient:
         """Match Strava activities to Offbeat strap workouts by time overlap and confirm/relabel them."""
         tz = tz or dt.datetime.now().astimezone().tzinfo
         ref_today = today or dt.date.today()
-        ov = build_life_overview(self.store, days_count=max(days, 7), today=ref_today, tz=tz)
-        strap_workouts = [
-            w for w in ov["workouts"]
-            if w.get("source") == "strap" and w.get("start_ts") is not None and w.get("end_ts") is not None
+        detected = [
+            w for w in strap_workouts(self.store, days=days, today=ref_today, tz=tz)
+            if w.get("start_ts") is not None and w.get("end_ts") is not None
         ]
         after_ts = int(dt.datetime.combine(ref_today - dt.timedelta(days=days + 1), dt.time(0), tz).timestamp())
         strava_acts = self.list_activities(after=after_ts)
@@ -492,7 +563,7 @@ class StravaClient:
             parsed_acts.append((s_start, s_start + int(elapsed), act))
 
         candidates: list[tuple[float, dict[str, Any], dict[str, Any]]] = []
-        for w in strap_workouts:
+        for w in detected:
             ws, we = int(w["start_ts"]), int(w["end_ts"])
             for ss, se, act in parsed_acts:
                 inter = max(0, min(we, se) - max(ws, ss))
@@ -548,7 +619,7 @@ class StravaClient:
         return {
             "days": days,
             "strava_activities": len(strava_acts),
-            "offbeat_workouts": len(strap_workouts),
+            "offbeat_workouts": len(detected),
             "matched": len(matches),
             "updated": updated,
             "dry_run": dry_run,
@@ -589,7 +660,7 @@ def run_local_oauth(
             if err:
                 result["error"] = f"Strava authorization denied: {err}"
                 body = f"<h1>Strava authorization failed</h1><p>{html.escape(err)}</p>"
-            elif state != expected_state:
+            elif not secrets.compare_digest(state or "", expected_state):
                 result["error"] = "OAuth state mismatch (possible CSRF)."
                 body = "<h1>Authorization failed</h1><p>State mismatch.</p>"
             elif not code:

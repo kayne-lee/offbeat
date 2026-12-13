@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import sqlite3
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+from offbeat import data
 from offbeat.activities import PersonalSportModel, load_activity_feedback
 from offbeat.cli import main as cli_main
 from offbeat.fitness import load_workout_labels
@@ -20,6 +22,7 @@ from offbeat.strava import (
     StravaNotConnectedError,
     load_strava_auth,
     save_strava_auth,
+    strap_workouts,
     strava_status,
 )
 from offbeat.tcx import (
@@ -351,5 +354,66 @@ def test_cli_strava_status_and_web_app_routes(tmp_path: Path, capsys):
     with pytest.raises(ValueError):
         app.strava_complete_auth(state, "code_abc")
 
+    # Starting a new OAuth flow without completing it must NOT wipe existing tokens.
+    app.strava_start_auth(
+        {"client_id": "111", "client_secret": "other_sec"},
+        "http://127.0.0.1:8765/api/strava/callback",
+    )
+    assert app.strava_status()["connected"] is True
+    assert app.strava_status()["athlete_name"] == "Grace Hopper"
+
     disc = app.strava_disconnect()
     assert disc["connected"] is False
+
+
+def test_mcp_query_database_blocks_strava_auth(tmp_path: Path):
+    db_path = tmp_path / "sec.db"
+    with Store(db_path) as store:
+        save_strava_auth(
+            store, client_id="123", client_secret="top_secret",
+            access_token="tok_priv", refresh_token="ref_priv", expires_at=9999999999,
+        )
+    with pytest.raises(sqlite3.DatabaseError):
+        data.query(db_path, "SELECT * FROM strava_auth")
+    # Non-secret tables remain queryable.
+    res = data.query(db_path, "SELECT COUNT(*) AS n FROM strava_uploads")
+    assert res["rows"] == [[0]]
+
+
+def test_strap_workouts_beyond_30_days_and_pagination(tmp_path: Path):
+    tz = dt.timezone.utc
+    today = dt.date(2025, 5, 2)
+    old_ts = int(dt.datetime(2025, 3, 15, 8, 0, 0, tzinfo=tz).timestamp())  # 48 days before today
+
+    pages_seen: list[int] = []
+
+    def paged_transport(method: str, url: str, headers: dict, body: bytes | None, timeout: float):
+        if "page=1" in url:
+            pages_seen.append(1)
+            return 200, json.dumps([{"id": 1}, {"id": 2}]).encode()
+        if "page=2" in url:
+            pages_seen.append(2)
+            return 200, json.dumps([{"id": 3}]).encode()
+        raise AssertionError(f"Unexpected page request: {url}")
+
+    with Store(tmp_path / "old.db") as store:
+        _insert_workout_samples(store, old_ts, duration_min=30)
+        save_strava_auth(
+            store, client_id="1", client_secret="s",
+            access_token="tok_ok", refresh_token="ref_ok", expires_at=9999999999,
+        )
+        # Found by days=60 (beyond the 30-day build_life_overview cap).
+        ws_60 = strap_workouts(store, days=60, today=today, tz=tz)
+        assert len(ws_60) == 1
+        wid = ws_60[0]["id"]
+        assert wid == f"strap:{old_ts}"
+
+        # Found directly by workout_id even with default days=30.
+        ws_id = strap_workouts(store, days=30, workout_id=wid, today=today, tz=tz)
+        assert [w["id"] for w in ws_id] == [wid]
+
+        # Pagination fetches page 1 (full) then page 2 (partial) and stops.
+        client = StravaClient(store, transport=paged_transport, now_fn=lambda: 1000.0)
+        acts = client.list_activities(after=0, per_page=2)
+        assert pages_seen == [1, 2]
+        assert [a["id"] for a in acts] == [1, 2, 3]
