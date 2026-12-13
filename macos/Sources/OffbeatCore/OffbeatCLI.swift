@@ -161,31 +161,57 @@ public final class OffbeatCLI: Sendable {
             process.standardOutput = outPipe
             process.standardError = errPipe
 
-            process.terminationHandler = { proc in
-                let stdout = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let stderr = errPipe.fileHandleForReading.readDataToEndOfFile()
+            // Drain stdout and stderr concurrently so >64 KB JSON output can never deadlock the pipe buffer.
+            final class Capture: @unchecked Sendable {
+                var stdout = Data()
+                var stderr = Data()
+            }
+            let capture = Capture()
+            let group = DispatchGroup()
 
+            group.enter()
+            process.terminationHandler = { _ in
+                group.leave()
+            }
+
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                group.leave()
+                continuation.resume(throwing: OffbeatCLIError.launchFailed(error.localizedDescription))
+                return
+            }
+
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                capture.stdout = outPipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                capture.stderr = errPipe.fileHandleForReading.readDataToEndOfFile()
+                group.leave()
+            }
+
+            group.notify(queue: DispatchQueue.global(qos: .userInitiated)) {
+                let exitStatus = process.terminationStatus
                 // Offbeat emits structured JSON even on exit code 2; prefer stdout if it looks like JSON.
-                let trimmedOut = String(data: stdout, encoding: .utf8)?
+                let trimmedOut = String(data: capture.stdout, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if !trimmedOut.isEmpty, trimmedOut.first == "{" || trimmedOut.first == "[" {
                     continuation.resume(returning: Data(trimmedOut.utf8))
                     return
                 }
 
-                if proc.terminationStatus != 0 {
-                    let errMsg = String(data: stderr, encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Command exited with status \(proc.terminationStatus)."
+                if exitStatus != 0 {
+                    let errMsg = String(data: capture.stderr, encoding: .utf8)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "Command exited with status \(exitStatus)."
                     continuation.resume(throwing: OffbeatCLIError.commandFailed(code: nil, message: errMsg))
                     return
                 }
-                continuation.resume(returning: stdout)
-            }
-
-            do {
-                try process.run()
-            } catch {
-                continuation.resume(throwing: OffbeatCLIError.launchFailed(error.localizedDescription))
+                continuation.resume(returning: capture.stdout)
             }
         }
     }

@@ -95,6 +95,7 @@ public final class AppStore {
     public var demoMode: Bool {
         didSet {
             defaults.set(demoMode, forKey: Keys.demoMode)
+            guard !suppressDemoReload, demoMode != oldValue else { return }
             Task { await refresh() }
         }
     }
@@ -110,9 +111,13 @@ public final class AppStore {
             rescheduleAutoSync()
         }
     }
+    public private(set) var launchAtLoginEnabled: Bool = false
 
     private let defaults: UserDefaults
     private var autoSyncTask: Task<Void, Never>?
+    private var hasStarted: Bool = false
+    private var needsRefresh: Bool = false
+    private var suppressDemoReload: Bool = false
 
     private enum Keys {
         static let demoMode = "offbeat.demoMode"
@@ -128,6 +133,7 @@ public final class AppStore {
         self.dbPathOverride = defaults.string(forKey: Keys.dbPath) ?? ""
         let savedInterval = defaults.integer(forKey: Keys.autoSyncInterval)
         self.autoSyncInterval = AutoSyncInterval(rawValue: savedInterval) ?? .off
+        self.launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
     }
 
     // MARK: - Computed slices
@@ -177,10 +183,6 @@ public final class AppStore {
 
     // MARK: - Launch at Login
 
-    public var launchAtLoginEnabled: Bool {
-        SMAppService.mainApp.status == .enabled
-    }
-
     public func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
@@ -188,8 +190,10 @@ public final class AppStore {
             } else {
                 try SMAppService.mainApp.unregister()
             }
+            launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
             lastError = nil
         } catch {
+            launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
             lastError = "Launch at Login requires running from the packaged Offbeat.app bundle (\(error.localizedDescription))."
         }
     }
@@ -197,15 +201,29 @@ public final class AppStore {
     // MARK: - Data loading
 
     public func start() async {
+        guard !hasStarted else { return }
+        hasStarted = true
         rescheduleAutoSync()
         await refresh(autoFallbackToDemo: true)
     }
 
     public func refresh(autoFallbackToDemo: Bool = false) async {
-        guard !isLoading else { return }
+        if isLoading {
+            needsRefresh = true
+            return
+        }
         isLoading = true
         defer { isLoading = false }
 
+        var shouldFallback = autoFallbackToDemo
+        repeat {
+            needsRefresh = false
+            await performRefresh(autoFallbackToDemo: shouldFallback)
+            shouldFallback = false
+        } while needsRefresh
+    }
+
+    private func performRefresh(autoFallbackToDemo: Bool) async {
         if demoMode {
             loadDemoData()
             return
@@ -219,10 +237,12 @@ public final class AppStore {
 
             let (fetchedStatus, fetchedReport, fetchedLife) = try await (statusReq, reportReq, lifeReq)
 
+            // If user toggled into Demo Mode while CLI was running, let the next loop handle it.
+            if demoMode { return }
+
             // If DB doesn't exist yet on first launch, gracefully offer demo mode.
             if autoFallbackToDemo && fetchedStatus.database?.exists == false && fetchedReport.days.allSatisfy({ !$0.hasData }) {
-                demoMode = true
-                lastSyncMessage = "No local database yet — showing Demo Mode. Toggle it off in Settings once synced."
+                enableDemoFallback(message: "No local database yet — showing Demo Mode. Toggle it off in Settings once synced.")
                 return
             }
 
@@ -235,13 +255,21 @@ public final class AppStore {
                 selectedNightDate = latestDay?.date
             }
         } catch {
+            if demoMode { return }
             if autoFallbackToDemo {
-                demoMode = true
-                lastSyncMessage = "Offbeat CLI or database not found — showing Demo Mode."
+                enableDemoFallback(message: "Offbeat CLI or database not found — showing Demo Mode.")
             } else {
                 lastError = error.localizedDescription
             }
         }
+    }
+
+    private func enableDemoFallback(message: String) {
+        suppressDemoReload = true
+        demoMode = true
+        suppressDemoReload = false
+        loadDemoData()
+        lastSyncMessage = message
     }
 
     public func checkStrapOnline() async {

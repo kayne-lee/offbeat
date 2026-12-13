@@ -327,6 +327,18 @@ public struct LifeOverview: Codable, Equatable, Sendable {
     }
 }
 
+public struct HealthMonitorFlag: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let signals: [String]?
+    public let text: String
+
+    public init(id: String, signals: [String]? = nil, text: String) {
+        self.id = id
+        self.signals = signals
+        self.text = text
+    }
+}
+
 public struct HealthMonitor: Codable, Equatable, Sendable {
     public let available: Bool
     public let date: String?
@@ -334,7 +346,7 @@ public struct HealthMonitor: Codable, Equatable, Sendable {
     public let outOfRangeCount: Int?
     public let statusSummary: String
     public let vitals: [HealthVital]
-    public let flags: [String]?
+    public let flags: [HealthMonitorFlag]?
 
     enum CodingKeys: String, CodingKey {
         case available, date, vitals, flags
@@ -350,7 +362,7 @@ public struct HealthMonitor: Codable, Equatable, Sendable {
         outOfRangeCount: Int? = nil,
         statusSummary: String,
         vitals: [HealthVital],
-        flags: [String]? = nil
+        flags: [HealthMonitorFlag]? = nil
     ) {
         self.available = available
         self.date = date
@@ -447,6 +459,7 @@ public struct HealthspanSummary: Codable, Equatable, Sendable {
     public let ageOffsetYears: Double?
     public let paceOfAging: Double?
     public let paceNote: String?
+    public let profileHint: String?
     public let reason: String?
 
     enum CodingKeys: String, CodingKey {
@@ -456,6 +469,7 @@ public struct HealthspanSummary: Codable, Equatable, Sendable {
         case ageOffsetYears = "age_offset_years"
         case paceOfAging = "pace_of_aging"
         case paceNote = "pace_note"
+        case profileHint = "profile_hint"
     }
 
     public init(
@@ -465,6 +479,7 @@ public struct HealthspanSummary: Codable, Equatable, Sendable {
         ageOffsetYears: Double? = nil,
         paceOfAging: Double? = nil,
         paceNote: String? = nil,
+        profileHint: String? = nil,
         reason: String? = nil
     ) {
         self.available = available
@@ -473,6 +488,7 @@ public struct HealthspanSummary: Codable, Equatable, Sendable {
         self.ageOffsetYears = ageOffsetYears
         self.paceOfAging = paceOfAging
         self.paceNote = paceNote
+        self.profileHint = profileHint
         self.reason = reason
     }
 }

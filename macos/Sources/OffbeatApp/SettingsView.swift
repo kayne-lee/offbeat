@@ -12,11 +12,15 @@ struct SettingsView: View {
                     text: $store.cliPathOverride,
                     prompt: Text(store.resolvedCLIPath ?? "/opt/homebrew/bin/offbeat")
                 )
+                .onSubmit { Task { await store.refresh() } }
+
                 TextField(
                     "Database path (default if empty)",
                     text: $store.dbPathOverride,
                     prompt: Text(OffbeatCLI.defaultDatabasePath())
                 )
+                .onSubmit { Task { await store.refresh() } }
+
                 HStack {
                     Text("Detected CLI:")
                         .foregroundStyle(.secondary)
@@ -26,6 +30,11 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    Button("Reload") {
+                        Task { await store.refresh() }
+                    }
+                    .controlSize(.small)
+                    .disabled(store.isLoading)
                 }
             }
 

@@ -142,7 +142,13 @@ final class OffbeatCoreTests: XCTestCase {
             "vitals": [
               {"key": "resting_hr", "label": "Resting HR", "unit": "bpm", "value": 58.0, "baseline": 52.0, "delta": 6.0, "status": "elevated", "note": "higher than your normal"}
             ],
-            "flags": ["resting_hr"]
+            "flags": [
+              {
+                "id": "body_strain",
+                "signals": ["skin_temp_c", "resting_hr"],
+                "text": "Skin temperature higher and resting heart rate higher than your normal."
+              }
+            ]
           },
           "vo2_max": {
             "available": true,
@@ -157,7 +163,8 @@ final class OffbeatCoreTests: XCTestCase {
             "offbeat_age": 29.4,
             "chronological_age": 32,
             "age_offset_years": -2.6,
-            "pace_of_aging": 0.91
+            "pace_of_aging": 0.91,
+            "profile_hint": null
           },
           "sleep_coach": {
             "available": true,
@@ -183,6 +190,8 @@ final class OffbeatCoreTests: XCTestCase {
 
         let life = try JSONDecoder().decode(LifeOverview.self, from: Data(json.utf8))
         XCTAssertEqual(life.healthMonitor?.outOfRangeCount, 1)
+        XCTAssertEqual(life.healthMonitor?.flags?.first?.id, "body_strain")
+        XCTAssertEqual(life.healthMonitor?.flags?.first?.signals, ["skin_temp_c", "resting_hr"])
         XCTAssertEqual(life.vo2Max?.category?.label, "Excellent")
         XCTAssertEqual(life.healthspan?.offbeatAge, 29.4)
         XCTAssertEqual(life.sleepCoach?.plans?.first?.bedtime, "22:00")

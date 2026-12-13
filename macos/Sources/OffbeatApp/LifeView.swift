@@ -73,6 +73,20 @@ struct LifeView: View {
                         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                 }
+
+                if let flags = monitor.flags, !flags.isEmpty {
+                    ForEach(flags) { flag in
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(OffbeatTheme.yellow)
+                                .padding(.top, 2)
+                            Text(flag.text)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
         }
     }
@@ -89,14 +103,26 @@ struct LifeView: View {
                 Label("Offbeat Age", systemImage: "figure.mind.and.body")
                     .font(.headline)
                 if let span, span.available {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(Formatters.number(span.offbeatAge, decimals: 1))
+                    if let age = span.offbeatAge {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(Formatters.number(age, decimals: 1))
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            if let offset = span.ageOffsetYears {
+                                Text(String(format: "%+.1f yr", offset))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(offset <= 0 ? OffbeatTheme.green : OffbeatTheme.yellow)
+                            }
+                        }
+                    } else if let offset = span.ageOffsetYears {
+                        Text(String(format: "%+.1f yr", offset))
                             .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .foregroundStyle(offset <= 0 ? OffbeatTheme.green : OffbeatTheme.yellow)
                             .monospacedDigit()
-                        if let offset = span.ageOffsetYears {
-                            Text(String(format: "%+.1f yr", offset))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(offset <= 0 ? OffbeatTheme.green : OffbeatTheme.yellow)
+                        if let hint = span.profileHint {
+                            Text(hint)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
                     if let pace = span.paceOfAging {
