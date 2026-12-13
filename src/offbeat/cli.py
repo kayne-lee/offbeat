@@ -6,6 +6,9 @@ import asyncio
 import datetime as dt
 import json
 import logging
+import os
+import shlex
+import shutil
 import sqlite3
 import sys
 import time
@@ -312,11 +315,18 @@ def _export(args) -> int:
 
 
 def _summarize(args) -> int:
+    from .life import build_life_overview
     from .summarize import summarize
 
     with Store(args.db) as store:
-        days = compute_days(store, args.days)
-    print(summarize(days, model=args.model))
+        history = compute_days(store, args.days, lead=WINDOW_DAYS)
+        days = history[WINDOW_DAYS:]
+        normals = assess(history, respiratory_rates(store))[WINDOW_DAYS:]
+        ov = build_life_overview(store, days_count=args.days)
+    start_date = days[0].date if days else ""
+    workouts = [w for w in ov.get("workouts") or [] if w.get("date", "") >= start_date]
+    journal = [e for e in (ov.get("journal") or {}).get("entries") or [] if e.get("date", "") >= start_date]
+    print(summarize(days, model=args.model, normals=normals, workouts=workouts, journal=journal))
     return 0
 
 
@@ -362,7 +372,72 @@ def _doctor(args) -> int:
     return 0 if result["ok"] else 1
 
 
+def _resolve_mcp_command(db: str | Path) -> tuple[str, list[str]]:
+    """Resolve the executable and args for launching `offbeat mcp` from external AI clients."""
+    py_exe = os.path.abspath(sys.executable)
+    sibling = Path(py_exe).parent / "offbeat"
+    if sibling.is_file() and os.access(sibling, os.X_OK):
+        command, base_args = os.path.abspath(sibling), []
+    elif (which := shutil.which("offbeat")):
+        command, base_args = os.path.abspath(which), []
+    else:
+        command, base_args = py_exe, ["-m", "offbeat.cli"]
+    resolved_db = Path(db).expanduser().resolve()
+    db_args = ["--db", str(resolved_db)] if resolved_db != DEFAULT_DB.expanduser().resolve() else []
+    return command, [*base_args, *db_args, "mcp"]
+
+
+def _mcp_config(db: str | Path) -> dict:
+    command, args = _resolve_mcp_command(db)
+    json_entry = {"mcpServers": {"offbeat": {"command": command, "args": args}}}
+    json_snippet = json.dumps(json_entry, indent=2)
+    toml_snippet = f"[mcp_servers.offbeat]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}"
+    claude_code_cmd = f"claude mcp add offbeat -- {shlex.join([command, *args])}"
+    return {
+        "executable": command,
+        "args": args,
+        "clients": {
+            "claude_code": {"name": "Claude Code", "snippet": claude_code_cmd},
+            "claude_desktop": {
+                "name": "Claude Desktop",
+                "path": "~/Library/Application Support/Claude/claude_desktop_config.json",
+                "config": json_entry,
+                "snippet": json_snippet,
+            },
+            "cursor": {
+                "name": "Cursor",
+                "path": "~/.cursor/mcp.json",
+                "config": json_entry,
+                "snippet": json_snippet,
+            },
+            "codex": {
+                "name": "Codex",
+                "path": "~/.codex/config.toml",
+                "snippet": toml_snippet,
+            },
+            "gemini_cli": {
+                "name": "Gemini CLI",
+                "path": "~/.gemini/settings.json",
+                "config": json_entry,
+                "snippet": json_snippet,
+            },
+        },
+    }
+
+
 def _mcp(args) -> int:
+    if getattr(args, "mcp_cmd", None) == "config":
+        cfg = _mcp_config(args.db)
+        if getattr(args, "json", False):
+            emit(document("mcp_config", **cfg))
+            return 0
+        for key in ("claude_code", "claude_desktop", "cursor", "codex", "gemini_cli"):
+            c = cfg["clients"][key]
+            header = f"{c['name']} ({c['path']}):" if c.get("path") else f"{c['name']}:"
+            print(header)
+            print(c["snippet"])
+            print()
+        return 0
     try:
         from .mcp_server import serve
     except ImportError as e:
@@ -502,7 +577,10 @@ def _add_agent_arguments(sub) -> None:
     p.add_argument("--no-bluetooth", action="store_true", help="don't use Bluetooth at all (no permission dialog)")
     p.add_argument("--no-connect", action="store_true", help="look for a strap but don't connect to it")
     p.add_argument("--scan-timeout", type=float, default=10, help="seconds to look for a strap (default: %(default)g)")
-    sub.add_parser("mcp", help="MCP server on stdio, so an AI agent can use your data (needs --extra mcp)")
+    p = sub.add_parser("mcp", help="MCP server on stdio, or `offbeat mcp config` for client setup snippets")
+    msub = p.add_subparsers(dest="mcp_cmd", required=False)
+    mc = msub.add_parser("config", help="print copy-paste MCP config snippets for AI clients")
+    mc.add_argument("--json", action="store_true", help="print one JSON document instead of text")
 def main(argv: list[str] | None = None) -> int:
     from . import __version__
     from .summarize import DEFAULT_MODEL

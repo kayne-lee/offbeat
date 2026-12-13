@@ -18,7 +18,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import __version__, data, strap
+from .journal import compute_journal_impacts, load_entries, log_entry
 from .jsonout import timestamp
+from .life import build_life_overview
+from .metrics import compute_days
 from .store import Store
 from .whoop_export import ExportError, import_export
 
@@ -26,8 +29,11 @@ MAX_DAYS = 180  # about as much as fits in one tool reply
 NO_DATA = "No data yet: call sync_strap, or import_whoop_export with the .zip WHOOP emailed."
 
 INSTRUCTIONS = """\
-Offbeat holds one person's WHOOP 5.0/MG data in a database on this Mac. Use get_days for "how did I sleep this week?"
-and get_day for "why was my recovery low?" (it has the previous days' average, heart rate, workouts and journal).
+Offbeat holds one person's WHOOP 5.0/MG data in a database on this Mac. Use get_days for "how did I sleep this week?",
+get_day for "why was my recovery low?" (it has the previous days' average, heart rate, workouts and journal),
+get_life_overview for Offbeat Life analytics (Health Monitor, Offbeat Age, VO2 max, stress, HR zones, sleep coach),
+get_workouts for detected/imported workouts, get_period_report for weekly/monthly comparisons, and
+get_journal_impact / log_journal_entry for habit logging and OLS impact analysis.
 Units: asleep_h and sleep_need_h are hours; hrv_ms is RMSSD; resting_hr and max_hr are bpm; recovery and sleep_perf
 are 0-100; strain is 0-21. Each day's `source` is "strap" (estimated by Offbeat) or "whoop" (WHOOP's own score from an
 imported export); the two resting-HR scales differ by about 4-5 bpm. null means not recorded: don't fill it in.
@@ -160,6 +166,85 @@ def build_server(db: str | Path) -> MCPServer:
             raise ToolError(str(e))
         return _reply({"counts": result.counts, "first_date": result.first, "last_date": result.last,
                        "imported_at": timestamp(dt.datetime.now().timestamp())})
+
+    @tool(READ_ONLY)
+    def get_life_overview(days: int = 30, date: str | None = None, wake_time: str | None = None) -> str:
+        """Offbeat Life analytics: Health Monitor (5 vitals vs 28-day personal normal), VO2 max, Offbeat Age /
+        Pace of Aging, HR zones, calories, intraday stress, sleep coach, strain target, workouts, journal, and cycle.
+        Optional date (YYYY-MM-DD) and wake_time (HH:MM). Read-only."""
+        if date is not None:
+            read(dt.date.fromisoformat, date)
+        if not Path(db).is_file():
+            return _reply({"available": False, "date": date, "note": NO_DATA})
+
+        def _load():
+            with Store(db, readonly=True) as store:
+                return build_life_overview(store, days_count=max(1, min(MAX_DAYS, days)), date=date,
+                                           wake_time=wake_time)
+
+        return _reply(read(_load))
+
+    @tool(READ_ONLY)
+    def get_journal_impact(days: int = 90) -> str:
+        """OLS regression estimates of how logged habits affect next-day recovery, HRV, sleep, and resting HR,
+        with 95% confidence intervals, plus recent journal entries. Read-only."""
+        if not Path(db).is_file():
+            return _reply({"entries_count": 0, "recent_entries": [], "impact": {"behaviors": []}, "note": NO_DATA})
+
+        def _load():
+            with Store(db, readonly=True) as store:
+                entries = load_entries(store)
+                day_rows = compute_days(store, max(14, min(365, days)), include_stages=False)
+                return {
+                    "entries_count": len(entries),
+                    "recent_entries": entries[-30:],
+                    "impact": compute_journal_impacts(entries, day_rows),
+                }
+
+        return _reply(read(_load))
+
+    @tool(ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False))
+    def log_journal_entry(behavior: str, value: bool, date: str | None = None, notes: str | None = None) -> str:
+        """WRITES to the database: logs or updates one daily journal behavior (e.g. alcohol, late_caffeine,
+        meditation, or a custom name) as true/false for date (YYYY-MM-DD, default today)."""
+        target_date = date or dt.date.today().isoformat()
+        try:
+            with Store(db) as store:
+                saved = log_entry(store, target_date, behavior, bool(value), notes)
+        except (ValueError, OSError, sqlite3.Error) as e:
+            raise ToolError(str(e))
+        return _reply(saved)
+
+    @tool(READ_ONLY)
+    def get_workouts(days: int = 30) -> str:
+        """Auto-detected strap workouts and imported WHOOP workouts over the last `days` days (1-180), newest first,
+        with sport classification, duration, HR, zones, strain, and calories. Read-only."""
+        n = max(1, min(MAX_DAYS, days))
+        if not Path(db).is_file():
+            return _reply({"days": n, "workouts": [], "note": NO_DATA})
+
+        def _load():
+            cutoff = (dt.date.today() - dt.timedelta(days=n - 1)).isoformat()
+            with Store(db, readonly=True) as store:
+                ov = build_life_overview(store, days_count=n)
+                return {"days": n, "workouts": [w for w in ov["workouts"] if (w.get("date") or "") >= cutoff]}
+
+        return _reply(read(_load))
+
+    @tool(READ_ONLY)
+    def get_period_report(period: str = "weekly") -> str:
+        """Weekly (7d vs prior 7d) or monthly (30d vs prior 30d) performance comparison report across recovery, HRV,
+        resting HR, sleep, consistency, strain, steps, calories, VO2 max, and workouts. Read-only."""
+        if period not in ("weekly", "monthly"):
+            raise ToolError("ValueError: period must be 'weekly' or 'monthly'")
+        if not Path(db).is_file():
+            return _reply({"period": period, "available": False, "note": NO_DATA})
+
+        def _load():
+            with Store(db, readonly=True) as store:
+                return build_life_overview(store, days_count=60)["reports"][period]
+
+        return _reply(read(_load))
 
     return server
 
