@@ -402,3 +402,58 @@ export function useStoredFlag(key: string) {
   }, [key]);
   return [value, set] as const;
 }
+
+export type ThemePref = "system" | "light" | "dark";
+
+const THEME_KEY = "offbeat.theme";
+
+function readThemePref(): ThemePref {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (v === "light" || v === "dark") return v;
+  } catch {
+    /* private mode */
+  }
+  return "system";
+}
+
+/** Persisted color theme ("light" | "dark" | "system") synced to `document.documentElement[data-theme]`. */
+export function useTheme() {
+  const [pref, setPref] = useState<ThemePref>(readThemePref);
+  const [systemDark, setSystemDark] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (ev: MediaQueryListEvent) => setSystemDark(ev.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (pref === "light" || pref === "dark") root.setAttribute("data-theme", pref);
+    else root.removeAttribute("data-theme");
+    try {
+      if (pref === "system") localStorage.removeItem(THEME_KEY);
+      else localStorage.setItem(THEME_KEY, pref);
+    } catch {
+      /* private mode */
+    }
+  }, [pref]);
+
+  const resolved: "light" | "dark" = pref === "system" ? (systemDark ? "dark" : "light") : pref;
+  // First click from "system" always flips the visible theme; next click selects the other explicit mode; third returns to "system".
+  const nextPref: ThemePref = pref === "system"
+    ? (systemDark ? "light" : "dark")
+    : pref === (systemDark ? "light" : "dark")
+      ? (systemDark ? "dark" : "light")
+      : "system";
+  const cycle = useCallback(() => setPref(nextPref), [nextPref]);
+
+  return { pref, resolved, nextPref, cycle };
+}

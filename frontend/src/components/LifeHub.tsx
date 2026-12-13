@@ -30,12 +30,17 @@ function MethodNote({ method, disclaimer }: { method?: string; disclaimer: strin
 }
 
 function StressChart({ points }: { points: StressPoint[] }) {
+  const hasScored = useMemo(() => points.some((p) => p.score !== null), [points]);
+  if (!hasScored) return <div className="life-empty">No quiet waking windows recorded on this day.</div>;
+  return <StressPlot points={points} />;
+}
+
+function StressPlot({ points }: { points: StressPoint[] }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
-  const scored = useMemo(() => points.filter((p) => p.score !== null), [points]);
 
-  const tMin = points[0]?.t ?? 0;
-  const tMax = points.length ? Math.max(tMin + 3600, points[points.length - 1].t) : 3600;
+  const tMin = points[0].t;
+  const tMax = Math.max(tMin + 3600, points[points.length - 1].t);
   const H = width > 0 && width < 500 ? 150 : 170;
   const L = 28, R = 10, T = 12, B = 24;
   const plotW = Math.max(1, width - L - R);
@@ -59,8 +64,6 @@ function StressChart({ points }: { points: StressPoint[] }) {
     for (let i = 0; i <= count; i++) out.push(tMin + ((tMax - tMin) * i) / count);
     return out;
   }, [tMin, tMax, width]);
-
-  if (!scored.length) return <div className="life-empty">No quiet waking windows recorded on this day.</div>;
 
   const x = (t: number) => L + ((t - tMin) / (tMax - tMin)) * plotW;
   const y = (s: number) => T + (1 - Math.max(0, Math.min(3, s)) / 3) * (H - T - B);
@@ -155,13 +158,17 @@ function StressChart({ points }: { points: StressPoint[] }) {
 }
 
 function Vo2Sparkline({ series }: { series: { date: string; vo2_max: number | null }[] }) {
-  const [ref, width] = useWidth<HTMLDivElement>();
-  const [hover, setHover] = useState<number | null>(null);
   const pts = useMemo(
     () => series.filter((p) => p.vo2_max !== null) as { date: string; vo2_max: number }[],
     [series],
   );
   if (pts.length < 2) return null;
+  return <Vo2Plot pts={pts} />;
+}
+
+function Vo2Plot({ pts }: { pts: { date: string; vo2_max: number }[] }) {
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
 
   const H = 112;
   const L = 32, R = 8, T = 10, B = 24;
@@ -174,9 +181,11 @@ function Vo2Sparkline({ series }: { series: { date: string; vo2_max: number | nu
   const d = pts.map((p, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(p.vo2_max).toFixed(1)}`).join(" ");
 
   const yTicks = niceTicks(lo, hi, 2);
-  const xTickIdx = width < 360
-    ? [0, pts.length - 1]
-    : [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+  const xTickIdx = Array.from(new Set(
+    width < 360 || pts.length < 3
+      ? [0, pts.length - 1]
+      : [0, Math.floor((pts.length - 1) / 2), pts.length - 1],
+  ));
 
   const onMove = (ev: PointerEvent<SVGRectElement>) => {
     const box = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();

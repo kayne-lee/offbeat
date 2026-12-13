@@ -171,20 +171,23 @@ export async function exportShareCard(day: Day, stages: StagesResponse | null): 
     ctx.fillText(s.label, cx + 22, curY + 34);
 
     // Value + unit
+    const maxTextW = colW - 44;
     ctx.fillStyle = s.accentColor ?? "#f6f7f9";
     ctx.font = `500 48px ${sans}`;
-    ctx.fillText(s.value, cx + 22, curY + 102);
     if (s.unit) {
-      const vw = ctx.measureText(s.value).width;
+      const vw = Math.min(ctx.measureText(s.value).width, maxTextW - 36);
+      ctx.fillText(s.value, cx + 22, curY + 102, vw);
       ctx.fillStyle = "#969ca8";
       ctx.font = `400 22px ${sans}`;
-      ctx.fillText(s.unit, cx + 26 + vw, curY + 100);
+      ctx.fillText(s.unit, cx + 26 + vw, curY + 100, maxTextW - vw - 4);
+    } else {
+      ctx.fillText(s.value, cx + 22, curY + 102, maxTextW);
     }
 
     // Sub
     ctx.fillStyle = "#969ca8";
     ctx.font = `400 14px ${mono}`;
-    ctx.fillText(s.sub, cx + 22, curY + 140);
+    ctx.fillText(s.sub, cx + 22, curY + 140, maxTextW);
   });
 
   // Hypnogram / sleep stages bar section

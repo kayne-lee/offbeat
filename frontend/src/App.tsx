@@ -227,7 +227,7 @@ export function App() {
         )}
         <Strap demo={demo} info={info} status={strap.status} statusError={strap.error} busy={busy} onCheck={strap.check}
           sync={sync} onSync={syncNow} live={live} />
-        <DataTools demo={demo} info={info} onImported={onImported} defaultDays={defaultDays}
+        <DataTools demo={demo} info={info} recoveryModel={recoveryModel} onImported={onImported} defaultDays={defaultDays}
           setDefaultDays={setDefaultDays} onSetup={openSetup} />
         <About db={summary?.db ?? null} />
       </main>
