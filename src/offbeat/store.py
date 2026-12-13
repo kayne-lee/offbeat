@@ -282,6 +282,8 @@ class Store:
 
     def backfill_imu(self, start: int | None = None, end: int | None = None) -> int:
         """Backfill biometrics_imu (gravity X/Y/Z and cadence_raw) from already-stored Layout 18 frames."""
+        if self.readonly:
+            return 0
         where = ["f.layout = 18", "f.unix_s IS NOT NULL"]
         params: list[int] = []
         if start is not None:
