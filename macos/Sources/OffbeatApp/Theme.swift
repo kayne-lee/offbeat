@@ -1,17 +1,63 @@
+import AppKit
 import SwiftUI
 import OffbeatCore
 
+// MARK: - Design System Tokens (1:1 match with frontend/src/styles.css)
+
 enum OffbeatTheme {
-    static let green = Color(nsColor: .systemGreen)
-    static let yellow = Color(nsColor: .systemOrange)
-    static let red = Color(nsColor: .systemRed)
-    static let blue = Color(nsColor: .systemBlue)
-    static let indigo = Color(nsColor: .systemIndigo)
-    static let teal = Color(nsColor: .systemTeal)
-    static let purple = Color(nsColor: .systemPurple)
+    private static func adaptive(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    private static func hex(_ rgb: UInt32, alpha: CGFloat = 1.0) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255.0,
+            green: CGFloat((rgb >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(rgb & 0xFF) / 255.0,
+            alpha: alpha
+        )
+    }
+
+    // Surfaces & Ink
+    static let bg = adaptive(light: hex(0xFBFBFB), dark: hex(0x0C0D10))
+    static let surface = adaptive(light: hex(0xFFFFFF), dark: hex(0x17191D))
+    static let surface2 = adaptive(light: hex(0xF5F5F5), dark: hex(0x1A1C20))
+    static let fg = adaptive(light: hex(0x000000), dark: hex(0xF6F7F9))
+    static let body = adaptive(light: hex(0x4D4D4D), dark: hex(0xDADADA))
+    static let muted = adaptive(light: hex(0x808080), dark: hex(0x969CA8))
+    static let border = adaptive(light: hex(0xEBEBEB), dark: hex(0x282B31))
+    static let hairline = adaptive(
+        light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.06),
+        dark: NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.07)
+    )
+    static let glass = adaptive(light: hex(0xFBFBFB, alpha: 0.82), dark: hex(0x0C0D10, alpha: 0.80))
+
+    // Accent & Semantic
+    static let accent = adaptive(light: hex(0x3478F6), dark: hex(0x3D8FD4))
+    static let accentSoft = adaptive(light: hex(0x3478F6, alpha: 0.12), dark: hex(0x5AADFF, alpha: 0.16))
+    static let green = adaptive(light: hex(0x34C759), dark: hex(0x30D158))
+    static let yellow = adaptive(light: hex(0xFF9F0A), dark: hex(0xFFB340))
+    static let red = adaptive(light: hex(0xFF3B30), dark: hex(0xFF6961))
+
+    // High-contrast CTA pill
+    static let pillBg = adaptive(light: hex(0x1D1D1F), dark: hex(0xF4F4F4))
+    static let pillFg = adaptive(light: hex(0xFFFFFF), dark: hex(0x000000))
+
+    // Sleep stage palette (exact match to styles.css lines 726-729)
+    static let stageWake = Color(nsColor: hex(0xFF9F0A))
+    static let stageRem = Color(nsColor: hex(0x5AC8FA))
+    static let stageLight = Color(nsColor: hex(0x3478F6))
+    static let stageDeep = Color(nsColor: hex(0x5856D6))
+
+    // Layout constants
+    static let maxContentWidth: CGFloat = 1120
+    static let panelRadius: CGFloat = 14
+    static let innerCardRadius: CGFloat = 10
 
     static func recoveryColor(_ score: Double?) -> Color {
-        guard let score else { return .secondary }
+        guard let score else { return muted }
         if score >= 67 { return green }
         if score >= 34 { return yellow }
         return red
@@ -22,7 +68,7 @@ enum OffbeatTheme {
         case .recovered: return green
         case .steady: return yellow
         case .runDown: return red
-        case nil: return .secondary
+        case nil: return muted
         }
     }
 
@@ -31,36 +77,61 @@ enum OffbeatTheme {
         case "in_range": return green
         case "elevated", "low": return red
         case "building_baseline": return yellow
-        default: return .secondary
+        default: return muted
         }
     }
 }
 
+// MARK: - ThemePreference SwiftUI helpers
+
+extension ThemePreference {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+}
+
+// MARK: - Formatters
+
 enum Formatters {
     static func hoursMinutes(_ hours: Double?) -> String {
-        guard let hours else { return "–" }
-        let totalMin = Int((hours * 60.0).rounded())
-        let h = totalMin / 60
-        let m = totalMin % 60
+        guard let (h, m) = hoursMinutesParts(hours) else { return "-" }
         return "\(h)h \(String(format: "%02d", m))m"
     }
 
+    static func hoursMinutesParts(_ hours: Double?) -> (Int, Int)? {
+        guard let hours, hours.isFinite else { return nil }
+        let totalMin = Int((hours * 60.0).rounded())
+        return (totalMin / 60, totalMin % 60)
+    }
+
     static func minutes(_ mins: Double?) -> String {
-        guard let mins else { return "–" }
+        guard let mins, mins >= 0 else { return "-" }
         let total = Int(mins.rounded())
         if total >= 60 {
-            return "\(total / 60)h \(total % 60)m"
+            return "\(total / 60)h \(String(format: "%02d", total % 60))m"
         }
         return "\(total)m"
     }
 
     static func number(_ value: Double?, decimals: Int = 0, suffix: String = "") -> String {
-        guard let value else { return "–" }
+        guard let value, value.isFinite else { return "-" }
         return String(format: "%.\(decimals)f%@", value, suffix)
     }
 
     static func integer(_ value: Int?, suffix: String = "") -> String {
-        guard let value else { return "–" }
+        guard let value else { return "-" }
         let formatted = NumberFormatter.localizedString(from: NSNumber(value: value), number: .decimal)
         return "\(formatted)\(suffix)"
     }
@@ -68,6 +139,11 @@ enum Formatters {
     static func shortDate(_ iso: String) -> String {
         guard let date = isoParser.date(from: iso) else { return iso }
         return shortDisplay.string(from: date)
+    }
+
+    static func longDate(_ iso: String) -> String {
+        guard let date = isoParser.date(from: iso) else { return iso }
+        return longDisplay.string(from: date)
     }
 
     private static let isoParser: DateFormatter = {
@@ -83,9 +159,196 @@ enum Formatters {
         f.dateFormat = "EEE, MMM d"
         return f
     }()
+
+    private static let longDisplay: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE, MMMM d"
+        return f
+    }()
 }
 
-struct SurfaceCard<Content: View>: View {
+// MARK: - Brand Mark (matches Panel.tsx <Mark />)
+
+struct OffbeatMark: View {
+    var size: CGFloat = 22
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                .fill(OffbeatTheme.fg)
+            ECGPulseShape()
+                .stroke(OffbeatTheme.bg, style: StrokeStyle(lineWidth: max(1.5, size * 0.085), lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+private struct ECGPulseShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24.0
+        let sy = rect.height / 24.0
+        var p = Path()
+        p.move(to: CGPoint(x: 4 * sx, y: 13 * sy))
+        p.addLine(to: CGPoint(x: 7.5 * sx, y: 13 * sy))
+        p.addLine(to: CGPoint(x: 9.5 * sx, y: 8 * sy))
+        p.addLine(to: CGPoint(x: 12.5 * sx, y: 17 * sy))
+        p.addLine(to: CGPoint(x: 14.5 * sx, y: 11 * sy))
+        p.addLine(to: CGPoint(x: 16 * sx, y: 13 * sy))
+        p.addLine(to: CGPoint(x: 20 * sx, y: 13 * sy))
+        return p
+    }
+}
+
+// MARK: - Unified Editorial Panel (matches Panel.tsx)
+
+struct OffbeatPanel<Left: View, Right: View, Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let title: String
+    let left: Left
+    let right: Right
+    let content: Content
+
+    init(
+        title: String,
+        @ViewBuilder left: () -> Left = { EmptyView() },
+        @ViewBuilder right: () -> Right = { EmptyView() },
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.left = left()
+        self.right = right()
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                left
+                Text(title)
+                    .font(.system(size: 14.5, weight: .medium))
+                    .tracking(-0.15)
+                    .foregroundStyle(OffbeatTheme.fg)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                right
+            }
+            .padding(.horizontal, 22)
+            .frame(minHeight: 50)
+
+            Rectangle()
+                .fill(OffbeatTheme.border)
+                .frame(height: 1)
+
+            content
+        }
+        .background(OffbeatTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: OffbeatTheme.panelRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: OffbeatTheme.panelRadius, style: .continuous)
+                .strokeBorder(OffbeatTheme.border, lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.05),
+            radius: colorScheme == .dark ? 18 : 14,
+            x: 0,
+            y: 6
+        )
+    }
+}
+
+// MARK: - Reusable Badges, Buttons & Containers
+
+struct OffbeatMonoBadge: View {
+    let text: String
+    var accented: Bool = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium, design: .monospaced))
+            .foregroundStyle(accented ? OffbeatTheme.accent : OffbeatTheme.body)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(accented ? OffbeatTheme.accentSoft : OffbeatTheme.surface2)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(accented ? Color.clear : OffbeatTheme.hairline, lineWidth: 1)
+            )
+    }
+}
+
+struct OffbeatPillButtonStyle: ButtonStyle {
+    enum Variant {
+        case dark
+        case ghost
+    }
+
+    let variant: Variant
+    var compact: Bool = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: compact ? 13 : 14, weight: .medium))
+            .tracking(-0.1)
+            .foregroundStyle(variant == .dark ? OffbeatTheme.pillFg : OffbeatTheme.fg)
+            .padding(.horizontal, compact ? 14 : 18)
+            .padding(.vertical, compact ? 7 : 9)
+            .background(
+                Capsule()
+                    .fill(variant == .dark ? OffbeatTheme.pillBg : OffbeatTheme.surface2)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(variant == .ghost ? OffbeatTheme.border : Color.clear, lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.82 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+struct OffbeatSegmentedBar<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let label: (Option) -> String
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let active = selection == option
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        selection = option
+                    }
+                } label: {
+                    Text(label(option))
+                        .font(.system(size: 13.5, weight: active ? .medium : .regular))
+                        .foregroundStyle(active ? OffbeatTheme.fg : OffbeatTheme.body)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule()
+                                .fill(active ? OffbeatTheme.surface : Color.clear)
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(active ? OffbeatTheme.hairline : Color.clear, lineWidth: 0.5)
+                        )
+                        .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(OffbeatTheme.surface2))
+        .overlay(Capsule().strokeBorder(OffbeatTheme.hairline, lineWidth: 1))
+    }
+}
+
+struct OffbeatPageContainer<Content: View>: View {
     let content: Content
 
     init(@ViewBuilder content: () -> Content) {
@@ -93,93 +356,35 @@ struct SurfaceCard<Content: View>: View {
     }
 
     var body: some View {
-        content
-            .padding(16)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-            )
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                content
+            }
+            .frame(maxWidth: OffbeatTheme.maxContentWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 36)
+            .padding(.top, 28)
+            .padding(.bottom, 52)
+        }
+        .background(OffbeatTheme.bg)
     }
 }
 
-struct MetricTile: View {
+struct OffbeatEmptyState: View {
     let title: String
-    let value: String
-    let subtitle: String?
-    let symbol: String
-    let tint: Color
-
-    init(title: String, value: String, subtitle: String? = nil, symbol: String, tint: Color = .accentColor) {
-        self.title = title
-        self.value = value
-        self.subtitle = subtitle
-        self.symbol = symbol
-        self.tint = tint
-    }
+    let message: String
 
     var body: some View {
-        SurfaceCard {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(tint)
-                    Text(title)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                Text(value)
-                    .font(.system(size: 24, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 32, weight: .regular))
+                .tracking(-1.0)
+                .foregroundStyle(OffbeatTheme.fg)
+            Text(message)
+                .font(.system(size: 16))
+                .foregroundStyle(OffbeatTheme.body)
+                .frame(maxWidth: 560, alignment: .leading)
         }
-    }
-}
-
-struct RecoveryRing: View {
-    let score: Double?
-    let size: CGFloat
-    let lineWidth: CGFloat
-
-    init(score: Double?, size: CGFloat = 112, lineWidth: CGFloat = 11) {
-        self.score = score
-        self.size = size
-        self.lineWidth = lineWidth
-    }
-
-    private var progress: Double {
-        max(0, min(1, (score ?? 0) / 100.0))
-    }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.primary.opacity(0.1), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(
-                    OffbeatTheme.recoveryColor(score),
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 2) {
-                Text(score.map { "\(Int($0.rounded()))%" } ?? "–")
-                    .font(.system(size: size * 0.27, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                Text("Recovery")
-                    .font(.system(size: max(10, size * 0.11), weight: .medium))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: size, height: size)
+        .padding(.top, 24)
     }
 }

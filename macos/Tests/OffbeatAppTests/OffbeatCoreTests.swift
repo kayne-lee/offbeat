@@ -259,4 +259,39 @@ final class OffbeatCoreTests: XCTestCase {
         let runDownCount = store.days.filter { $0.recoveryBand == .runDown }.count
         XCTAssertEqual(recCount + steadyCount + runDownCount, allCount)
     }
+
+    @MainActor
+    func testThemePreferenceAndDayNavigation() {
+        let suiteName = "dev.getoffbeat.tests.nav.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        store.loadDemoData()
+
+        // Theme cycling & persistence
+        XCTAssertEqual(store.themePreference, .system)
+        store.cycleTheme()
+        XCTAssertEqual(store.themePreference, .light)
+        store.cycleTheme()
+        XCTAssertEqual(store.themePreference, .dark)
+
+        let reloaded = AppStore(defaults: defaults)
+        XCTAssertEqual(reloaded.themePreference, .dark)
+
+        // Day stepping & opening from Nights
+        XCTAssertTrue(store.canStepBackward)
+        XCTAssertFalse(store.canStepForward)
+        let latest = store.activeDay?.date
+        store.stepDay(-1)
+        XCTAssertNotEqual(store.activeDay?.date, latest)
+        XCTAssertTrue(store.canStepForward)
+
+        let firstDate = store.days.first!.date
+        store.selectedSection = .nights
+        store.openDay(firstDate)
+        XCTAssertEqual(store.selectedSection, .today)
+        XCTAssertEqual(store.activeDay?.date, firstDate)
+        XCTAssertFalse(store.canStepBackward)
+    }
 }

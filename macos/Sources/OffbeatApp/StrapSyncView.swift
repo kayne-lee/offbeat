@@ -5,126 +5,211 @@ struct StrapSyncView: View {
     @Bindable var store: AppStore
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                strapStatusCard
-                databaseCard
-                demoCard
+        OffbeatPageContainer {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Strap & Data")
+                    .font(.system(size: 36, weight: .regular))
+                    .tracking(-1.2)
+                    .foregroundStyle(OffbeatTheme.fg)
+                Text("Bluetooth strap status, local SQLite storage, and synthetic preview mode.")
+                    .font(.system(size: 16))
+                    .foregroundStyle(OffbeatTheme.body)
             }
-            .padding(24)
+
+            let cols = [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)]
+            LazyVGrid(columns: cols, alignment: .leading, spacing: 20) {
+                strapPanel
+                databasePanel
+            }
         }
     }
 
-    private var strapStatusCard: some View {
-        SurfaceCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Label("WHOOP Strap", systemImage: "wave.3.right.circle.fill")
-                        .font(.headline)
-                    Spacer()
-                    if store.isSyncing {
-                        HStack(spacing: 6) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Syncing…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+    // MARK: - Left Panel: WHOOP Strap
+
+    private var strapPanel: some View {
+        let strap = store.status?.strap
+
+        return OffbeatPanel(
+            title: "WHOOP Strap",
+            right: {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(connectionDotColor)
+                        .frame(width: 7, height: 7)
+                    Text(connectionText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(OffbeatTheme.body)
+                }
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 18) {
+                // 2x2 hairline KV grid
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        kvCell("Device", strap?.name ?? (store.demoMode ? "WHOOP 5.0 (Demo)" : "Not checked"))
+                        Rectangle().fill(OffbeatTheme.border).frame(width: 1)
+                        kvCell("Battery", strap?.batteryPct.map { "\(Int($0.rounded()))%" } ?? "-", leadingPad: true)
+                    }
+                    Rectangle().fill(OffbeatTheme.border).frame(height: 1)
+                    HStack(spacing: 0) {
+                        kvCell("Firmware", strap?.firmware ?? "-")
+                        Rectangle().fill(OffbeatTheme.border).frame(width: 1)
+                        kvCell("Unsynced", strap?.unsyncedHours.map { String(format: "%.1f h", $0) } ?? "-", leadingPad: true)
                     }
                 }
-
-                let strap = store.status?.strap
-                let cols = [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 12)]
-                LazyVGrid(columns: cols, spacing: 12) {
-                    infoCell("Device", strap?.name ?? (store.demoMode ? "WHOOP 5.0 (Demo)" : "Not checked"))
-                    infoCell("Battery", strap?.batteryPct.map { "\(Int($0.rounded()))%" } ?? "–")
-                    infoCell("Firmware", strap?.firmware ?? "–")
-                    infoCell("Unsynced", strap?.unsyncedHours.map { String(format: "%.1f h", $0) } ?? "–")
-                }
-
-                if let msg = store.lastSyncMessage {
-                    Text(msg)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                .overlay(
+                    VStack {
+                        Rectangle().fill(OffbeatTheme.border).frame(height: 1)
+                        Spacer()
+                        Rectangle().fill(OffbeatTheme.border).frame(height: 1)
+                    }
+                )
 
                 if let err = store.lastError {
-                    Text(err)
-                        .font(.callout)
-                        .foregroundStyle(OffbeatTheme.red)
+                    noticeBox(err, tint: OffbeatTheme.red)
+                } else if let msg = store.lastSyncMessage {
+                    noticeBox(msg, tint: OffbeatTheme.muted)
                 }
 
                 HStack(spacing: 10) {
                     Button {
                         Task { await store.syncNow() }
                     } label: {
-                        Label(store.isSyncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                        HStack(spacing: 7) {
+                            if store.isSyncing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Text(store.isSyncing ? "Syncing…" : "Sync now")
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(OffbeatPillButtonStyle(variant: .dark))
                     .disabled(store.isSyncing)
 
                     Button {
                         Task { await store.checkStrapOnline() }
                     } label: {
-                        Label("Check Strap", systemImage: "dot.radiowaves.left.and.right")
+                        Text("Check strap")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(OffbeatPillButtonStyle(variant: .ghost))
                     .disabled(store.isLoading || store.isSyncing)
                 }
             }
+            .padding(22)
         }
     }
 
-    private var databaseCard: some View {
-        SurfaceCard {
-            VStack(alignment: .leading, spacing: 10) {
-                Label("Local Database", systemImage: "externaldrive.fill")
-                    .font(.headline)
+    // MARK: - Right Panel: Local Database & Demo Mode
 
-                let db = store.status?.database
-                LabeledContent("Path", value: db?.path ?? OffbeatCLI.defaultDatabasePath())
-                    .font(.subheadline)
-                LabeledContent("Last Sync", value: db?.lastSync ?? "Never")
-                    .font(.subheadline)
+    private var databasePanel: some View {
+        let db = store.status?.database
+
+        return OffbeatPanel(
+            title: "Local Database",
+            right: {
+                OffbeatMonoBadge(text: store.demoMode ? "demo" : "sqlite")
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 0) {
+                kvRow("Path", db?.path ?? OffbeatCLI.defaultDatabasePath(), mono: true)
+                kvRow("Last sync", db?.lastSync ?? "Never", mono: true)
                 if let counts = db?.counts {
-                    LabeledContent("Biometric Records", value: Formatters.integer(counts.biometricRecords))
-                        .font(.subheadline)
-                    LabeledContent("Completed Syncs", value: Formatters.integer(counts.syncs))
-                        .font(.subheadline)
+                    kvRow("Records", Formatters.integer(counts.biometricRecords), mono: true)
+                    kvRow("Syncs", Formatters.integer(counts.syncs), mono: true)
                 }
+                kvRow("CLI", store.resolvedCLIPath ?? "Not detected", mono: true)
+
+                // Demo Mode toggle row
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Demo Mode")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(OffbeatTheme.fg)
+                        Text("Explore synthetic 90-day data without connecting a strap.")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(OffbeatTheme.muted)
+                    }
+                    Spacer()
+                    Toggle("Demo Mode", isOn: $store.demoMode)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                .padding(.top, 16)
             }
+            .padding(22)
         }
     }
 
-    private var demoCard: some View {
-        SurfaceCard {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Demo Mode")
-                        .font(.headline)
-                    Text("Use realistic synthetic 90-day data without connecting a strap.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Toggle("Demo Mode", isOn: $store.demoMode)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-        }
+    // MARK: - Helpers
+
+    private var connectionDotColor: Color {
+        if store.isSyncing { return OffbeatTheme.accent }
+        if store.lastError != nil { return OffbeatTheme.red }
+        if store.status?.strap != nil { return OffbeatTheme.green }
+        return OffbeatTheme.muted
     }
 
-    private func infoCell(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    private var connectionText: String {
+        if store.isSyncing { return "syncing" }
+        if store.lastError != nil { return "error" }
+        if store.demoMode { return "simulated" }
+        if store.status?.strap != nil { return "ready" }
+        return "idle"
+    }
+
+    private func kvCell(_ label: String, _ value: String, leadingPad: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OffbeatTheme.muted)
             Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .font(.system(size: 18, weight: .regular))
+                .monospacedDigit()
+                .foregroundStyle(OffbeatTheme.fg)
                 .lineLimit(1)
         }
+        .padding(.vertical, 12)
+        .padding(.leading, leadingPad ? 16 : 0)
+        .padding(.trailing, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func kvRow(_ label: String, _ value: String, mono: Bool = false) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(label)
+                    .font(.system(size: 13))
+                    .foregroundStyle(OffbeatTheme.muted)
+                    .frame(width: 84, alignment: .leading)
+                Text(value)
+                    .font(mono ? .system(size: 12.5, design: .monospaced) : .system(size: 13.5))
+                    .foregroundStyle(OffbeatTheme.fg)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 10)
+
+            Rectangle()
+                .fill(OffbeatTheme.border)
+                .frame(height: 1)
+        }
+    }
+
+    private func noticeBox(_ text: String, tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(tint == OffbeatTheme.red ? OffbeatTheme.red : OffbeatTheme.body)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: OffbeatTheme.innerCardRadius, style: .continuous)
+                    .fill(tint == OffbeatTheme.red ? OffbeatTheme.red.opacity(0.08) : OffbeatTheme.surface2)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: OffbeatTheme.innerCardRadius, style: .continuous)
+                    .strokeBorder(tint == OffbeatTheme.red ? OffbeatTheme.red.opacity(0.28) : OffbeatTheme.hairline, lineWidth: 1)
+            )
     }
 }

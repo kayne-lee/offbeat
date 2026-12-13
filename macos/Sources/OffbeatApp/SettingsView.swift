@@ -6,6 +6,15 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("Appearance") {
+                Picker("Theme", selection: $store.themePreference) {
+                    ForEach(ThemePreference.allCases) { pref in
+                        Text(pref.label).tag(pref)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
             Section("CLI & Database") {
                 TextField(
                     "Offbeat CLI path (auto-detected if empty)",
@@ -56,6 +65,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 480, height: 320)
+        .frame(width: 480, height: 370)
     }
 }
