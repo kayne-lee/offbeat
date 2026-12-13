@@ -16,7 +16,8 @@ from offbeat import mcp_server  # noqa: E402
 from offbeat.cli import main  # noqa: E402
 
 TOOLS = {"get_status", "get_days", "get_day", "query_whoop_records", "query_database", "sync_strap",
-         "import_whoop_export"}
+         "import_whoop_export", "get_life_overview", "get_journal_impact", "log_journal_entry",
+         "get_workouts", "get_period_report"}
 
 
 def call(db, name, arguments=None):
@@ -43,14 +44,16 @@ def test_tools_say_what_they_touch(tmp_path):
 
     tools, instructions = asyncio.run(go())
     assert set(tools) == TOOLS and "private" in instructions
-    for name in ("get_days", "get_day", "query_whoop_records", "query_database"):
+    for name in ("get_days", "get_day", "query_whoop_records", "query_database",
+                 "get_life_overview", "get_journal_impact", "get_workouts", "get_period_report"):
         assert tools[name].annotations.read_only_hint is True
-    for name in ("sync_strap", "import_whoop_export", "get_status"):
+    for name in ("sync_strap", "import_whoop_export", "get_status", "log_journal_entry"):
         assert tools[name].annotations.read_only_hint is False
     assert tools["sync_strap"].annotations.destructive_hint is True
     assert "TALKS TO THE STRAP" in tools["sync_strap"].description and "DELETES" in tools["sync_strap"].description
     assert "TALKS TO THE STRAP" in tools["get_status"].description
     assert "WRITES" in tools["import_whoop_export"].description
+    assert "WRITES" in tools["log_journal_entry"].description
 
 
 def test_status_days_and_day(tmp_path):
@@ -80,6 +83,10 @@ def test_no_database_yet(tmp_path):
     assert ok(db, "get_day", {"date": "2026-01-02"})["day"] is None
     assert ok(db, "query_whoop_records", {"kind": "sleeps"})["records"] == []
     assert ok(db, "get_status")["database"]["exists"] is False
+    assert ok(db, "get_life_overview")["available"] is False
+    assert ok(db, "get_journal_impact")["entries_count"] == 0
+    assert ok(db, "get_workouts")["workouts"] == []
+    assert ok(db, "get_period_report", {"period": "weekly"})["available"] is False
     assert call(db, "query_database", {"sql": "SELECT 1"})[0]
     assert not db.exists()  # reading never creates one
 
@@ -201,3 +208,72 @@ def test_without_the_extra_the_command_says_how_to_get_it(tmp_path, capsys, monk
     monkeypatch.setitem(sys.modules, "mcp.server", None)
     assert main(["--db", str(tmp_path / "t.db"), "mcp"]) == 2
     assert "offbeat[mcp]" in capsys.readouterr().err
+
+
+def test_life_workouts_journal_and_period_tools(tmp_path):
+    db = synced_db(tmp_path)
+    path, yesterday = export_zip(tmp_path)
+    ok(db, "import_whoop_export", {"path": str(path)})
+
+    ov = ok(db, "get_life_overview", {"days": 14})
+    for key in ("health_monitor", "vo2_max", "healthspan", "hr_zones", "calories", "stress", "sleep_coach",
+                "strain_target", "workouts", "journal", "reports", "cycle"):
+        assert key in ov
+    assert call(db, "get_life_overview", {"date": "not-a-date"})[0]
+
+    saved = ok(db, "log_journal_entry", {"behavior": "alcohol", "value": False, "date": yesterday, "notes": "dry"})
+    assert saved["behavior"] == "alcohol" and saved["value"] is False and saved["notes"] == "dry"
+    assert call(db, "log_journal_entry", {"behavior": "   ", "value": True})[0]
+    assert call(db, "log_journal_entry", {"behavior": "alcohol", "value": True, "date": "bad-date"})[0]
+
+    ji = ok(db, "get_journal_impact", {"days": 90})
+    assert ji["entries_count"] >= 2
+    assert any(e["behavior"] == "alcohol" and e["date"] == yesterday for e in ji["recent_entries"])
+    assert "behaviors" in ji["impact"]
+
+    from offbeat.store import Store
+
+    two_days_ago = (dt.date.today() - dt.timedelta(days=2)).isoformat()
+    with Store(db) as store:
+        store.save_whoop_rows("workouts", [(f"{two_days_ago} 17:00:00", {
+            "Cycle start time": f"{two_days_ago} 07:00:00",
+            "Workout start time": f"{two_days_ago} 17:00:00",
+            "Workout end time": f"{two_days_ago} 17:45:00",
+            "Duration (min)": "45",
+            "Activity name": "Running",
+            "Activity Strain": "13.2",
+            "Average HR (bpm)": "155",
+            "Max HR (bpm)": "176",
+        })])
+
+    wk = ok(db, "get_workouts", {"days": 30})
+    assert wk["days"] == 30 and any(w["label"] == "Running" and w["date"] == two_days_ago for w in wk["workouts"])
+
+    weekly = ok(db, "get_period_report", {"period": "weekly"})
+    monthly = ok(db, "get_period_report", {"period": "monthly"})
+    assert weekly["period"] == "weekly" and "metrics" in weekly and "recovery_zones" in weekly
+    assert monthly["period"] == "monthly" and monthly["span_days"] == 30
+    assert call(db, "get_period_report", {"period": "yearly"})[0]
+
+
+def test_mcp_config_cli(tmp_path, capsys, monkeypatch):
+    custom_db = tmp_path / "custom.db"
+    assert main(["--db", str(custom_db), "mcp", "config"]) == 0
+    out = capsys.readouterr().out
+    for label in ("Claude Code", "Claude Desktop", "Cursor", "Codex", "Gemini CLI"):
+        assert label in out
+    assert "claude mcp add offbeat --" in out
+    assert "[mcp_servers.offbeat]" in out
+    assert str(custom_db.resolve()) in out
+
+    assert main(["--db", str(custom_db), "mcp", "config", "--json"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["ok"] is True and doc["command"] == "mcp_config"
+    assert set(doc["clients"]) == {"claude_code", "claude_desktop", "cursor", "codex", "gemini_cli"}
+    assert "--db" in doc["args"] and str(custom_db.resolve()) in doc["args"] and doc["args"][-1] == "mcp"
+
+    # Works even without the optional `mcp` extra installed.
+    monkeypatch.setitem(sys.modules, "mcp.server", None)
+    assert main(["mcp", "config", "--json"]) == 0
+    default_doc = json.loads(capsys.readouterr().out)
+    assert "--db" not in default_doc["args"] and default_doc["args"][-1] == "mcp"
