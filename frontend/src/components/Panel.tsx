@@ -1,22 +1,23 @@
 import type { ReactNode } from "react";
-import { useReveal } from "../hooks";
 
-/** A macOS-style window: traffic lights, a title bar, and a body. */
-export function Window({ title, left, right, className = "", children }: {
+/** A web-native surface panel with a clean header row and body. */
+export function Panel({ title, subtitle, left, right, className = "", children }: {
   title: ReactNode;
+  subtitle?: ReactNode;
   left?: ReactNode;
   right?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
-  const ref = useReveal<HTMLDivElement>();
   return (
-    <div ref={ref} className={`window reveal ${className}`}>
-      <div className="titlebar">
-        <span className="lights" aria-hidden="true"><i /><i /><i /></span>
+    <div className={`panel${className ? ` ${className}` : ""}`}>
+      <div className="panel-head">
         {left}
-        <span className="title mono">{title}</span>
-        <span className="titlebar-spacer" />
+        <div className="panel-heading">
+          <span className="panel-title">{title}</span>
+          {subtitle && <span className="panel-sub">{subtitle}</span>}
+        </div>
+        <span className="panel-spacer" />
         {right}
       </div>
       {children}

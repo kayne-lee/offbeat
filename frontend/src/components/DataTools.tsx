@@ -3,7 +3,7 @@ import { api, type ImportResult, type Info, type RecoveryModelInfo, type StravaS
 import { addDays, fmtBytes, fmtDate, isNum, isoDate } from "../format";
 import { useElapsed, useSummaryJob } from "../hooks";
 import { RANGES } from "./Trends";
-import { Window } from "./Window";
+import { Panel } from "./Panel";
 
 const rangeName = (n: number) => (n === 365 ? "1 year" : `${n} days`);
 
@@ -85,7 +85,7 @@ export function ImportDrop({ demo, maxUpload, onImported, compact }: {
   );
 }
 
-function ExportWindow({ demo }: { demo: boolean }) {
+function ExportPanel({ demo }: { demo: boolean }) {
   const today = isoDate(new Date());
   const [start, setStart] = useState(addDays(today, -29));
   const [end, setEnd] = useState(today);
@@ -95,7 +95,7 @@ function ExportWindow({ demo }: { demo: boolean }) {
   const preset = (n: number) => { setEnd(today); setStart(addDays(today, -(n - 1))); };
   const active = end === today ? RANGES.find((n) => addDays(today, -(n - 1)) === start) : undefined;
   return (
-    <Window title="Export" className="tool">
+    <Panel title="Export" className="tool">
       <div className="tool-body">
         <p className="tool-lede">The same <span className="mono">daily.csv</span> and <span className="mono">seconds.csv</span> as
           <span className="mono"> offbeat export</span>, for pandas, a spreadsheet or Hugging Face datasets.</p>
@@ -131,17 +131,17 @@ function ExportWindow({ demo }: { demo: boolean }) {
           {demo && " Demo mode: files are made-up data and named offbeat-demo-…"}
         </p>
       </div>
-    </Window>
+    </Panel>
   );
 }
 
-function SummaryWindow({ demo }: { demo: boolean }) {
+function SummaryPanel({ demo }: { demo: boolean }) {
   const { job, error, start } = useSummaryJob();
   const [days, setDays] = useState(14);
   const elapsed = useElapsed(job?.started_at, !!job?.running);
   const opts = [7, 14, 30];
   return (
-    <Window title="Written summary" className="tool">
+    <Panel title="Written summary" className="tool">
       <div className="tool-body">
         <p className="tool-lede">A few plain sentences about your recent nights from a small Hugging Face model that runs on
           this Mac. Nothing is uploaded.</p>
@@ -184,11 +184,11 @@ function SummaryWindow({ demo }: { demo: boolean }) {
         )}
         <p className="muted small">Written by a language model from the numbers above. Not medical advice.</p>
       </div>
-    </Window>
+    </Panel>
   );
 }
 
-function StravaWindow({ demo, onChanged }: { demo: boolean; onChanged: () => void }) {
+function StravaPanel({ demo, onChanged }: { demo: boolean; onChanged: () => void }) {
   const [status, setStatus] = useState<StravaStatus | null>(null);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
@@ -259,7 +259,7 @@ function StravaWindow({ demo, onChanged }: { demo: boolean; onChanged: () => voi
   }
 
   return (
-    <Window title="Strava (opt-in)" className="tool">
+    <Panel title="Strava (opt-in)" className="tool">
       <div className="tool-body">
         <p className="tool-lede">
           Upload strap workouts as TCX or pull activity labels using your own Strava API app. Tokens stay in local
@@ -310,7 +310,7 @@ function StravaWindow({ demo, onChanged }: { demo: boolean; onChanged: () => voi
         {note && <p className="small" role="status">{note}</p>}
         {error && <p className="error-text small" role="alert">{error}</p>}
       </div>
-    </Window>
+    </Panel>
   );
 }
 
@@ -345,7 +345,7 @@ function RecoveryModelRow({ model }: { model: RecoveryModelInfo | null }) {
   );
 }
 
-function SettingsWindow({ info, recoveryModel, defaultDays, setDefaultDays, onSetup }: {
+function SettingsPanel({ info, recoveryModel, defaultDays, setDefaultDays, onSetup }: {
   info: Info | null;
   recoveryModel: RecoveryModelInfo | null;
   defaultDays: number;
@@ -353,7 +353,7 @@ function SettingsWindow({ info, recoveryModel, defaultDays, setDefaultDays, onSe
   onSetup: () => void;
 }) {
   return (
-    <Window title="Settings" className="tool">
+    <Panel title="Settings" className="tool">
       <div className="tool-body">
         <dl className="kv-list">
           <div><dt className="label">Database</dt><dd className="mono path">{info?.demo ? "Not used in demo mode" : info?.db ?? "-"}</dd></div>
@@ -385,7 +385,7 @@ function SettingsWindow({ info, recoveryModel, defaultDays, setDefaultDays, onSe
         </div>
         <p className="muted small">Change the database with <span className="mono">--db</span> or <span className="mono">OFFBEAT_DB</span> when starting <span className="mono">offbeat web</span>.</p>
       </div>
-    </Window>
+    </Panel>
   );
 }
 
@@ -406,21 +406,19 @@ export function DataTools({ demo, info, recoveryModel, onImported, defaultDays, 
           <p className="lede">Bring in your WHOOP history, take everything out as CSV, or get a written summary.</p>
         </div>
       </div>
-      <div className="backdrop backdrop-dusk">
-        <div className="tools-grid">
-          <Window title="Import WHOOP export" className="tool">
-            <div className="tool-body">
-              <p className="tool-lede">The export WHOOP emailed you: their recovery, HRV, sleep and strain for every day, plus
-                sleeps, workouts and journal answers. Importing it again replaces rows rather than duplicating them.</p>
-              <ImportDrop demo={demo} maxUpload={info?.max_upload} onImported={onImported} />
-              <RecoveryModelRow model={recoveryModel} />
-            </div>
-          </Window>
-          <ExportWindow demo={demo} />
-          <SummaryWindow demo={demo} />
-          <StravaWindow demo={demo} onChanged={onImported} />
-          <SettingsWindow info={info} recoveryModel={recoveryModel} defaultDays={defaultDays} setDefaultDays={setDefaultDays} onSetup={onSetup} />
-        </div>
+      <div className="tools-grid">
+        <Panel title="Import WHOOP export" className="tool">
+          <div className="tool-body">
+            <p className="tool-lede">The export WHOOP emailed you: their recovery, HRV, sleep and strain for every day, plus
+              sleeps, workouts and journal answers. Importing it again replaces rows rather than duplicating them.</p>
+            <ImportDrop demo={demo} maxUpload={info?.max_upload} onImported={onImported} />
+            <RecoveryModelRow model={recoveryModel} />
+          </div>
+        </Panel>
+        <ExportPanel demo={demo} />
+        <SummaryPanel demo={demo} />
+        <StravaPanel demo={demo} onChanged={onImported} />
+        <SettingsPanel info={info} recoveryModel={recoveryModel} defaultDays={defaultDays} setDefaultDays={setDefaultDays} onSetup={onSetup} />
       </div>
     </section>
   );

@@ -1,21 +1,21 @@
-import { useEffect, useState } from "react";
 import type { StrapOp, SyncState } from "../api";
 import { IS_STATIC_DEMO } from "../staticDemo";
 import { ago, fmtDateTime, isNum } from "../format";
 import { useTheme, type ThemePref } from "../hooks";
+import { Mark } from "./Panel";
 import { busyNote } from "./Strap";
-import { Mark } from "./Window";
 
 const FRESH_SYNC_S = 6 * 3600;
 
-const NAV_SECTIONS = [
+export const NAV_VIEWS = [
   { id: "today", label: "Today" },
   { id: "trends", label: "Trends" },
   { id: "life", label: "Life" },
   { id: "nights", label: "Nights" },
-  { id: "strap", label: "Strap" },
-  { id: "data", label: "Data" },
+  { id: "data", label: "Strap & Data" },
 ] as const;
+
+export type ViewId = (typeof NAV_VIEWS)[number]["id"];
 
 const THEME_LABEL: Record<ThemePref, string> = {
   system: "Auto",
@@ -47,47 +47,9 @@ function ThemeIcon({ pref }: { pref: ThemePref }) {
   );
 }
 
-function useActiveSection() {
-  const [active, setActive] = useState<string>("today");
-
-  useEffect(() => {
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const offset = window.innerWidth < 1040 ? 156 : 124;
-      let current: string = NAV_SECTIONS[0].id;
-      for (const s of NAV_SECTIONS) {
-        const el = document.getElementById(s.id);
-        if (!el) continue;
-        if (el.getBoundingClientRect().top <= offset) current = s.id;
-      }
-      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 24) {
-        for (let i = NAV_SECTIONS.length - 1; i >= 0; i--) {
-          if (document.getElementById(NAV_SECTIONS[i].id)) {
-            current = NAV_SECTIONS[i].id;
-            break;
-          }
-        }
-      }
-      setActive((prev) => (prev === current ? prev : current));
-    };
-    const onScroll = () => {
-      if (!raf) raf = window.requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      if (raf) window.cancelAnimationFrame(raf);
-    };
-  }, []);
-
-  return active;
-}
-
-export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
+export function Header({ view, onNavigate, demo, sync, busy, lastSync, unsyncedH, onSync }: {
+  view: ViewId;
+  onNavigate: (view: ViewId) => void;
   demo: boolean;
   sync: SyncState | null;
   busy: StrapOp | null;
@@ -95,7 +57,6 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
   unsyncedH: number | null;
   onSync: () => void;
 }) {
-  const active = useActiveSection();
   const { pref, nextPref, cycle } = useTheme();
   const running = !!sync?.running;
   const blocked = busyNote(busy, "sync");
@@ -154,15 +115,20 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
     <header className="site-header">
       <div className="headerbar wrap">
         <div className="glass" aria-hidden="true" />
-        <a className="brand" href="#top" aria-label="Offbeat home">
+        <a className="brand" href="#today" onClick={() => onNavigate("today")} aria-label="Offbeat home">
           <Mark />
           <span>Offbeat</span>
           {demo && <span className="badge mono">demo</span>}
         </a>
-        <nav className="nav-desktop" aria-label="Sections">
-          {NAV_SECTIONS.map((s) => (
-            <a key={s.id} href={`#${s.id}`} className={active === s.id ? "is-active" : undefined}
-              aria-current={active === s.id ? "location" : undefined}>
+        <nav className="nav-desktop" aria-label="Primary">
+          {NAV_VIEWS.map((s) => (
+            <a
+              key={s.id}
+              href={`#${s.id}`}
+              className={view === s.id ? "is-active" : undefined}
+              aria-current={view === s.id ? "page" : undefined}
+              onClick={() => onNavigate(s.id)}
+            >
               {s.label}
             </a>
           ))}
@@ -178,7 +144,7 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
                 <span className="sync-label-short" aria-hidden="true">Install</span>
               </a>
             ) : (
-              <a className="pill pill-dark" href="#strap" aria-label="Demo · Try strap" title="Try simulated strap status & live heart rate in demo mode">
+              <a className="pill pill-dark" href="#data" onClick={() => onNavigate("data")} aria-label="Demo · Try strap" title="Try simulated strap status & live heart rate in demo mode">
                 <span className="sync-dot" aria-hidden="true" />
                 <span className="sync-label-full">Demo · Try strap</span>
                 <span className="sync-label-short" aria-hidden="true">Try strap</span>
@@ -193,12 +159,17 @@ export function Header({ demo, sync, busy, lastSync, unsyncedH, onSync }: {
             </button>
           )}
         </div>
-        {sync?.error && !running && <span id="sync-error-hint" className="visually-hidden">The last sync failed. See Your strap for what to do.</span>}
+        {sync?.error && !running && <span id="sync-error-hint" className="visually-hidden">The last sync failed. See Strap &amp; Data for what to do.</span>}
       </div>
-      <nav className="mobile-nav wrap" aria-label="Sections">
-        {NAV_SECTIONS.map((s) => (
-          <a key={s.id} href={`#${s.id}`} className={active === s.id ? "is-active" : undefined}
-            aria-current={active === s.id ? "location" : undefined}>
+      <nav className="mobile-nav wrap" aria-label="Primary">
+        {NAV_VIEWS.map((s) => (
+          <a
+            key={s.id}
+            href={`#${s.id}`}
+            className={view === s.id ? "is-active" : undefined}
+            aria-current={view === s.id ? "page" : undefined}
+            onClick={() => onNavigate(s.id)}
+          >
             {s.label}
           </a>
         ))}

@@ -2,7 +2,7 @@ import type { Info, LiveReading, LiveState, StatusState, StrapOp, SyncState } fr
 import { ago, fmtBytes, fmtClock, fmtDateTime, fmtDuration, isNum, niceTicks } from "../format";
 import { useElapsed, useWidth } from "../hooks";
 import { PairingHelp } from "./PairingHelp";
-import { Window } from "./Window";
+import { Panel } from "./Panel";
 
 const OP_LABEL: Record<StrapOp, string> = { sync: "a sync", status: "a strap check", live: "live heart rate", alarm: "the haptic alarm" };
 
@@ -58,7 +58,7 @@ export function SyncProgress({ sync, status }: { sync: SyncState; status: Status
   );
 }
 
-function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onSync }: {
+function StrapPanel({ demo, info, status, statusError, busy, onCheck, sync, onSync }: {
   demo: boolean;
   info: Info | null;
   status: StatusState | null;
@@ -93,7 +93,7 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
             ? { cls: "is-ok", text: `Synced ${ago(lastSync)}` }
             : { cls: "is-warn", text: `Last synced ${ago(lastSync)}` };
   return (
-    <Window title={s?.name ?? "Strap"} className="tool"
+    <Panel title={s?.name ?? "Strap"} className="tool"
       right={demo ? <span className="source-tag mono" title="Demo mode: no strap is contacted">simulated</span> : undefined}>
       <div className="tool-body">
         <div className="conn-row">
@@ -133,7 +133,7 @@ function StrapWindow({ demo, info, status, statusError, busy, onCheck, sync, onS
           <PairingHelp kind={status.error_kind} message={status.error} again={demo ? "Check strap" : "Sync now"} />
         )}
       </div>
-    </Window>
+    </Panel>
   );
 }
 
@@ -172,7 +172,7 @@ function LiveChart({ readings }: { readings: LiveReading[] }) {
   );
 }
 
-function LiveWindow({ demo, state, readings, error, busy, onStart, onStop }: {
+function LivePanel({ demo, state, readings, error, busy, onStart, onStop }: {
   demo: boolean;
   state: LiveState | null;
   readings: LiveReading[];
@@ -191,7 +191,7 @@ function LiveWindow({ demo, state, readings, error, busy, onStart, onStop }: {
   const busyMsg = busyNote(busy, "live");
   const beat = last ? 60 / Math.max(30, last.hr) : 1;
   return (
-    <Window title="Live heart rate" className="tool"
+    <Panel title="Live heart rate" className="tool"
       right={(demo || state?.simulated) ? <span className="source-tag mono" title="Demo mode: readings are made up">simulated</span> : undefined}>
       <div className="tool-body">
         <div className="live-head">
@@ -222,7 +222,7 @@ function LiveWindow({ demo, state, readings, error, busy, onStart, onStop }: {
         {error && <p className="error-text small" role="alert">{error}</p>}
         {state?.phase === "failed" && state.error && <PairingHelp kind={state.error_kind} message={state.error} again="Start" />}
       </div>
-    </Window>
+    </Panel>
   );
 }
 
@@ -249,12 +249,10 @@ export function Strap(props: {
           </p>
         </div>
       </div>
-      <div className="backdrop">
-        <div className="tools-grid">
-          <StrapWindow {...rest} />
-          <LiveWindow demo={props.demo} state={live.state} readings={live.readings} error={live.error} busy={props.busy}
-            onStart={live.start} onStop={live.stop} />
-        </div>
+      <div className="tools-grid">
+        <StrapPanel {...rest} />
+        <LivePanel demo={props.demo} state={live.state} readings={live.readings} error={live.error} busy={props.busy}
+          onStart={live.start} onStop={live.stop} />
       </div>
     </section>
   );

@@ -6,7 +6,7 @@ import { exportShareCard } from "../shareCard";
 import { HeartRateChart } from "./HeartRateChart";
 import { SleepStagesChart } from "./SleepStagesChart";
 import { UndoDismiss, type DismissedWorkout } from "./UndoDismiss";
-import { Chevron, Window } from "./Window";
+import { Chevron, Panel } from "./Panel";
 
 /** Single-metric arrow threshold in MAD spreads (stricter than 2.0 to avoid noisy day-to-day arrows). */
 const ARROW_Z = 2.5;
@@ -199,9 +199,8 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   ) : undefined;
 
   return (
-    <div className="backdrop backdrop-sky">
-      <Window title={day ? fmtLong(day.date) : "Today"} left={nav} right={right}>
-        <div className="window-body">
+    <Panel title={day ? fmtLong(day.date) : "Today"} left={nav} right={right} className="today-panel">
+      <div className="panel-body">
           {normal && normal.flags.length > 0 && (
             <div className="normal-banner" role="status">
               <span className="normal-banner-tag mono">Body strain</span>
@@ -313,9 +312,8 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
               </div>
             )}
           </div>
-          <SleepStagesChart day={day} reloadKey={reloadKey} demo={summary.demo} stages={stages} />
-        </div>
-      </Window>
-    </div>
+        <SleepStagesChart day={day} reloadKey={reloadKey} demo={summary.demo} stages={stages} />
+      </div>
+    </Panel>
   );
 }
