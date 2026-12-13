@@ -34,6 +34,25 @@ jobs:
           name: dist
           path: dist/
 
+  build-macos-dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test macOS app
+        working-directory: macos
+        run: |
+          swift build -Xswiftc -warnings-as-errors
+          swift test -Xswiftc -warnings-as-errors
+      - name: Build and package universal DMG
+        env:
+          OFFBEAT_ARCH: universal
+        run: bash macos/scripts/build-dmg.sh "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: macos/dist/Offbeat-macOS.dmg
+          if-no-files-found: error
+
   publish-pypi:
     needs: build
     runs-on: ubuntu-latest
@@ -48,12 +67,16 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: build
+    needs: [build, build-macos-dmg]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: dist
+          path: dist/
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
           path: dist/
       - uses: softprops/action-gh-release@v2
         with:

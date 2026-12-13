@@ -36,6 +36,11 @@ jobs:
       - run: uv sync
       - run: uv run pytest -q
       - run: uv run --extra mcp pytest -q tests/test_mcp.py
+      - name: Build and test macOS app
+        working-directory: macos
+        run: |
+          swift build -Xswiftc -warnings-as-errors
+          swift test -Xswiftc -warnings-as-errors
 
   wheel:
     runs-on: ubuntu-latest
