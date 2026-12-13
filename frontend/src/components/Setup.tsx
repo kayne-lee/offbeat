@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { Info, StatusState, StrapOp, SyncState } from "../api";
 import { ago } from "../format";
 import { useStoredFlag } from "../hooks";
@@ -26,6 +26,7 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
   const [phone, setPhone] = useStoredFlag("offbeat.setup.phone");
   const [blue, setBlue] = useStoredFlag("offbeat.setup.blue");
   const [skipImport, setSkipImport] = useStoredFlag("offbeat.setup.skipImport");
+  const [importOpen, setImportOpen] = useState(false);
   const synced = !!info?.last_sync;
   const paired = !!status?.ok || synced;
   const checking = !!status?.running;
@@ -99,8 +100,11 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
               {demo && <> <b>Demo mode:</b> the strap check is simulated and sync is off.</>}
             </p>
             <ol className="steps">
-              {steps.map((s, i) => (
-                <li key={s.key} className={`step${s.done ? " is-done" : ""}${i === current ? " is-current" : ""}`}
+              {steps.map((s, i) => {
+                const canExpandImport = s.key === "import" && !s.done && i !== current;
+                const showActions = i === current || (canExpandImport && importOpen);
+                return (
+                <li key={s.key} className={`step${s.done ? " is-done" : ""}${i === current ? " is-current" : ""}${canExpandImport ? " is-available" : ""}`}
                   aria-current={i === current ? "step" : undefined}>
                   <span className="step-num" aria-hidden="true">
                     {s.done ? <svg viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" /></svg> : i + 1}
@@ -108,7 +112,15 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
                   <div className="step-main">
                     <h3>{s.title}<span className="visually-hidden">{s.done ? " (done)" : i === current ? " (current step)" : ""}</span></h3>
                     {s.done && s.doneText ? <p className="step-done">{s.doneText}</p> : <p>{s.body}</p>}
-                    {i === current && <div className="actions">{s.action}</div>}
+                    {canExpandImport && (
+                      <div className="actions">
+                        <button type="button" className="btn btn-ghost btn-small" aria-expanded={importOpen}
+                          onClick={() => setImportOpen((v) => !v)}>
+                          {importOpen ? "Hide import" : "Import WHOOP export now"}
+                        </button>
+                      </div>
+                    )}
+                    {showActions && <div className="actions">{s.action}</div>}
                     {s.done && s.undo && (
                       <div className="actions">
                         <button type="button" className="btn btn-ghost btn-small" onClick={s.undo}>Undo</button>
@@ -127,7 +139,8 @@ export function Setup({ demo, info, status, statusError, busy, onCheck, sync, on
                     {s.key === "sync" && i === current && demo && <p className="muted small">Sync is off in demo mode.</p>}
                   </div>
                 </li>
-              ))}
+                );
+              })}
             </ol>
           </div>
         </Window>
