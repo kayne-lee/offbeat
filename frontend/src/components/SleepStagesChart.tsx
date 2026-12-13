@@ -159,20 +159,23 @@ function Hypnogram({ data, date, W }: { data: StagesResponse; date: string; W: n
   );
 }
 
-export function SleepStagesChart({ day, reloadKey, demo }: {
+export function SleepStagesChart({ day, reloadKey, demo, stages: stagesProp }: {
   day: Day | undefined;
   reloadKey: number;
   demo: boolean;
+  stages?: StagesResponse | null;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
-  const shouldFetch = !!day && (demo || day.source === "strap");
-  const { stages } = useStages(shouldFetch ? day!.date : null, reloadKey);
+  const shouldFetch = stagesProp === undefined && !!day && (demo || day.source === "strap");
+  const { stages: fetchedStages } = useStages(shouldFetch ? day!.date : null, reloadKey);
+  const stages = stagesProp !== undefined ? stagesProp : fetchedStages;
 
   const hasEpochStages = !!day && !!stages?.available && stages.epochs.length > 0 && !!stages.totals_min;
   const hasWhoopTotals =
     !!day &&
     day.stages_model === "whoop" &&
     (isNum(day.wake_min) || isNum(day.light_min) || isNum(day.deep_min) || isNum(day.rem_min));
+  const loadingStages = !!day && (demo || day.source === "strap") && !stages && !hasWhoopTotals && (demo || isNum(day.asleep_h));
   const showMissing = !!day && !hasEpochStages && !hasWhoopTotals && day.source === "strap" && isNum(day.asleep_h) && !!stages && !stages.available;
 
   const totals: Record<StageKey, number> | null = hasEpochStages
@@ -195,7 +198,7 @@ export function SleepStagesChart({ day, reloadKey, demo }: {
     : "WHOOP export totals";
 
   return (
-    <div className={totals || showMissing ? "chart-block stages-block" : "stages-placeholder"} ref={ref}>
+    <div className={totals || showMissing || loadingStages ? "chart-block stages-block" : "stages-placeholder"} ref={ref}>
       {totals ? (
         <>
           <div className="chart-head">
@@ -210,6 +213,25 @@ export function SleepStagesChart({ day, reloadKey, demo }: {
             <p className="muted small stages-note">WHOOP's export includes nightly stage totals without a 30-second hypnogram.</p>
           )}
         </>
+      ) : loadingStages ? (
+        <div className="stages-skeleton" aria-busy="true" aria-label="Loading sleep stages">
+          <div className="chart-head">
+            <span className="label">Sleep stages</span>
+            <span className="skel skel-pill" />
+          </div>
+          <div className="skel skel-hypno" />
+          <div className="stages-summary">
+            <div className="skel skel-bar" />
+            <div className="stages-totals">
+              {ORDER.map((k) => (
+                <div key={k} className="stage-stat">
+                  <span className="skel skel-line-sm" />
+                  <span className="skel skel-line-md" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       ) : showMissing ? (
         <>
           <div className="chart-head">
