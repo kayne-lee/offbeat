@@ -617,4 +617,140 @@ final class OffbeatCoreTests: XCTestCase {
         XCTAssertEqual(store.activeDay?.date, firstDate)
         XCTAssertFalse(store.canStepBackward)
     }
+
+    // MARK: - Live HR Streaming, Wake Catch-Up, Strap Lock & Envelope Probing
+
+    func testStreamLiveHRNormalAndStructuredErrorDoesNotClobberWithExit2() async throws {
+        // 1. Normal stream emits connecting -> streaming -> hr -> stopped without error.
+        let okMock = try makeMockCLI(script: """
+        echo '{"type":"state","phase":"connecting","running":true}'
+        echo '{"type":"state","phase":"streaming","running":true,"strap_name":"WHOOP 5.0"}'
+        echo '{"type":"hr","t":1775000001.0,"bpm":72,"rr_ms":[830,840]}'
+        echo '{"type":"state","phase":"stopped","running":false}'
+        """)
+        let okCLI = OffbeatCLI(executableOverride: okMock.path)
+        var events: [LiveEvent] = []
+        for try await ev in okCLI.streamLiveHR(seconds: 5) {
+            events.append(ev)
+        }
+        XCTAssertEqual(events.count, 4)
+        XCTAssertEqual(events[2].bpm, 72)
+
+        // 2. Structured BLE failure exits 2 after emitting event.error — stream must finish cleanly without exit_2 throw.
+        let errMock = try makeMockCLI(script: """
+        echo '{"type":"state","phase":"connecting","running":true}'
+        echo '{"type":"state","phase":"failed","running":false,"error":{"code":"strap_not_found","message":"No WHOOP strap nearby."}}'
+        exit 2
+        """)
+        let errCLI = OffbeatCLI(executableOverride: errMock.path)
+        var errEvents: [LiveEvent] = []
+        for try await ev in errCLI.streamLiveHR(seconds: 5) {
+            errEvents.append(ev)
+        }
+        XCTAssertEqual(errEvents.last?.phase, "failed")
+        XCTAssertEqual(errEvents.last?.error?.code, "strap_not_found")
+
+        // 3. Cancellation cleans up sleeping child promptly.
+        let slowMock = try makeMockCLI(script: """
+        echo '{"type":"state","phase":"streaming","running":true,"strap_name":"WHOOP 5.0"}'
+        sleep 10
+        """)
+        let slowCLI = OffbeatCLI(executableOverride: slowMock.path)
+        let start = Date()
+        let task = Task {
+            for try await ev in slowCLI.streamLiveHR(seconds: 10) {
+                if ev.phase == "streaming" { break }
+            }
+        }
+        try await task.value
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3.0)
+    }
+
+    @MainActor
+    func testShouldCatchUpAfterWakeLogic() {
+        let suiteName = "dev.getoffbeat.tests.wake.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        let now = Date(timeIntervalSince1970: 1_775_000_000)
+
+        // Default hourly + no previous attempt -> due
+        XCTAssertTrue(store.shouldCatchUpAfterWake(now: now))
+
+        // Attempted 10 min ago (< 60 min) -> not due
+        store.lastSyncAttemptAt = now.addingTimeInterval(-600)
+        XCTAssertFalse(store.shouldCatchUpAfterWake(now: now))
+
+        // Attempted 61 min ago (>= 60 min) -> due
+        store.lastSyncAttemptAt = now.addingTimeInterval(-3660)
+        XCTAssertTrue(store.shouldCatchUpAfterWake(now: now))
+
+        // Off or demo mode -> never due
+        store.autoSyncInterval = .off
+        XCTAssertFalse(store.shouldCatchUpAfterWake(now: now))
+        store.autoSyncInterval = .hour1
+        store.demoMode = true
+        XCTAssertFalse(store.shouldCatchUpAfterWake(now: now))
+    }
+
+    @MainActor
+    func testActiveStrapOpMutualExclusionAndDeferReleaseOnError() async throws {
+        let slowFailMock = try makeMockCLI(script: """
+        sleep 0.25
+        echo '{"schema_version":1,"command":"status","ok":false,"error":{"code":"strap_not_found","message":"No strap."},"strap":null,"database":null}'
+        exit 2
+        """)
+        let suiteName = "dev.getoffbeat.tests.lock.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        store.cliPathOverride = slowFailMock.path
+
+        let checkTask = Task { await store.checkStrapOnline() }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.activeStrapOp, .status)
+        XCTAssertFalse(store.isLoading)
+
+        // Concurrent Bluetooth doctor must be rejected while strap is busy.
+        await store.runDoctor(noBluetooth: false)
+        XCTAssertNil(store.doctorReport)
+        XCTAssertEqual(store.lastSyncMessage, "Strap is busy (status).")
+
+        await checkTask.value
+        XCTAssertNil(store.activeStrapOp)
+        XCTAssertEqual(store.lastErrorCode, "strap_not_found")
+    }
+
+    func testErrorEnvelopeProbeOnNonZeroExitForDirectJSONCommands() async throws {
+        let dbErrMock = try makeMockCLI(script: """
+        echo '{"schema_version":1,"command":"life","ok":false,"error":{"code":"database_error","message":"database is corrupt"}}'
+        exit 2
+        """)
+        let cli = OffbeatCLI(executableOverride: dbErrMock.path)
+
+        do {
+            _ = try await cli.fetchLife(days: 30)
+            XCTFail("Expected commandFailed from ErrorEnvelopeProbe")
+        } catch let err as OffbeatCLIError {
+            XCTAssertEqual(err, .commandFailed(code: "database_error", message: "database is corrupt"))
+        }
+
+        do {
+            _ = try await cli.updateProfile(age: 32)
+            XCTFail("Expected commandFailed from ErrorEnvelopeProbe")
+        } catch let err as OffbeatCLIError {
+            XCTAssertEqual(err, .commandFailed(code: "database_error", message: "database is corrupt"))
+        }
+
+        // Doctor exit 1 has `ok: false, error: null` and must still decode DoctorDocument normally.
+        let doctorFailMock = try makeMockCLI(script: """
+        echo '{"schema_version":1,"command":"doctor","ok":false,"error":null,"checks":[{"id":"bluetooth","status":"fail","message":"Off","fix":"Turn on Bluetooth"}]}'
+        exit 1
+        """)
+        let doc = try await OffbeatCLI(executableOverride: doctorFailMock.path).fetchDoctor(noBluetooth: true)
+        XCTAssertFalse(doc.ok)
+        XCTAssertEqual(doc.checks.first?.id, "bluetooth")
+    }
 }

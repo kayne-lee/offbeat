@@ -196,6 +196,16 @@ def test_read_commands_do_not_create_missing_db(tmp_path, capsys):
     assert "profile" in life_doc and "sleep_coach" in life_doc
     assert not missing.exists()
 
+    assert main(["--db", str(missing), "report", "--period", "weekly", "--json"]) == 0
+    weekly_doc = json.loads(capsys.readouterr().out)
+    assert weekly_doc["period"] == "weekly" and weekly_doc["days_with_data"] == 0
+    assert not missing.exists()
+
+    assert main(["--db", str(missing), "workouts", "--json"]) == 0
+    workouts_doc = json.loads(capsys.readouterr().out)
+    assert workouts_doc == []
+    assert not missing.exists()
+
 
 def test_report_with_normals(tmp_path, capsys):
     db = synced_db(tmp_path)

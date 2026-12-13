@@ -25,7 +25,7 @@ from ..activities import (
     save_activity_feedback,
 )
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
-from ..data import build_day_stages, build_day_view, no_stages as _no_stages
+from ..data import build_day_stages, build_day_view
 from ..fitness import (
     save_workout_label,
     workout_labels_stamp,

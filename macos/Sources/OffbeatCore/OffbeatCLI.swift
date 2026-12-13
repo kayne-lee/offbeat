@@ -218,11 +218,7 @@ public final class OffbeatCLI: Sendable {
         var args = ["report", "--json", "--days", String(days)]
         if withNormals { args.append("--with-normals") }
         let data = try await run(args: args, timeout: Self.offlineReadTimeout)
-        let doc = try decode(ReportDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(ReportDocument.self, from: data)
     }
 
     public func fetchLife(days: Int = 90, date: String? = nil, wake: String? = nil) async throws -> LifeOverview {
@@ -235,11 +231,7 @@ public final class OffbeatCLI: Sendable {
 
     public func fetchDayDetail(date: String) async throws -> DayDetailDocument {
         let data = try await run(args: ["day", date, "--json"], timeout: Self.offlineReadTimeout)
-        let doc = try decode(DayDetailDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(DayDetailDocument.self, from: data)
     }
 
     public func syncStrap(maxMinutes: Int = 15, skipIfLocked: Bool = false) async throws -> SyncDocument {
@@ -247,11 +239,7 @@ public final class OffbeatCLI: Sendable {
         if skipIfLocked { args.append("--skip-if-locked") }
         let timeout = TimeInterval(max(1, maxMinutes) * 60 + 180)
         let data = try await run(args: args, timeout: timeout)
-        let doc = try decode(SyncDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(SyncDocument.self, from: data)
     }
 
     // MARK: - Diagnostics, Alarm, Live HR
@@ -266,29 +254,17 @@ public final class OffbeatCLI: Sendable {
 
     public func fetchAlarm() async throws -> AlarmDocument {
         let data = try await run(args: ["alarm", "show", "--json"], timeout: Self.onlineStrapTimeout)
-        let doc = try decode(AlarmDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(AlarmDocument.self, from: data)
     }
 
     public func setAlarm(time: String) async throws -> AlarmDocument {
         let data = try await run(args: ["alarm", "set", time, "--json"], timeout: Self.onlineStrapTimeout)
-        let doc = try decode(AlarmDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(AlarmDocument.self, from: data)
     }
 
     public func disableAlarm() async throws -> AlarmDocument {
         let data = try await run(args: ["alarm", "off", "--json"], timeout: Self.onlineStrapTimeout)
-        let doc = try decode(AlarmDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(AlarmDocument.self, from: data)
     }
 
     /// Streams NDJSON live HR events from `offbeat live --seconds N --json`.
@@ -302,21 +278,40 @@ public final class OffbeatCLI: Sendable {
                 return
             }
 
-            let process = buildProcess(invocation: invocation, args: ["live", "--seconds", String(seconds), "--json"])
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            process.standardOutput = outPipe
-            process.standardError = errPipe
+            final class StreamState: @unchecked Sendable {
+                let lock = NSLock()
+                var terminated = false
+                var process: Process?
+            }
+            let streamState = StreamState()
 
             continuation.onTermination = { @Sendable _ in
-                if process.isRunning {
+                streamState.lock.lock()
+                streamState.terminated = true
+                let proc = streamState.process
+                streamState.lock.unlock()
+                if let proc, proc.isRunning {
                     DispatchQueue.global(qos: .utility).async {
-                        ActiveProcessRegistry.shared.terminateGracefully(process, graceSeconds: 2.0)
+                        ActiveProcessRegistry.shared.terminateGracefully(proc, graceSeconds: 2.0)
                     }
                 }
             }
 
             DispatchQueue.global(qos: .userInitiated).async {
+                streamState.lock.lock()
+                let cancelledBeforeLaunch = streamState.terminated
+                streamState.lock.unlock()
+                if cancelledBeforeLaunch {
+                    continuation.finish()
+                    return
+                }
+
+                let process = self.buildProcess(invocation: invocation, args: ["live", "--seconds", String(seconds), "--json"])
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                process.standardOutput = outPipe
+                process.standardError = errPipe
+
                 ActiveProcessRegistry.shared.register(process)
                 defer { ActiveProcessRegistry.shared.unregister(process) }
 
@@ -327,8 +322,19 @@ public final class OffbeatCLI: Sendable {
                     return
                 }
 
+                streamState.lock.lock()
+                streamState.process = process
+                let cancelledDuringLaunch = streamState.terminated
+                streamState.lock.unlock()
+                if cancelledDuringLaunch {
+                    ActiveProcessRegistry.shared.terminateGracefully(process, graceSeconds: 2.0)
+                    continuation.finish()
+                    return
+                }
+
                 let decoder = JSONDecoder()
                 var buffer = Data()
+                var sawStructuredError = false
                 let handle = outPipe.fileHandleForReading
                 while true {
                     let chunk = handle.availableData
@@ -338,17 +344,27 @@ public final class OffbeatCLI: Sendable {
                         let lineData = buffer[..<nl]
                         buffer.removeSubrange(...nl)
                         if !lineData.isEmpty, let event = try? decoder.decode(LiveEvent.self, from: Data(lineData)) {
+                            if event.error != nil { sawStructuredError = true }
                             continuation.yield(event)
                         }
                     }
                 }
                 if !buffer.isEmpty, let event = try? decoder.decode(LiveEvent.self, from: buffer) {
+                    if event.error != nil { sawStructuredError = true }
                     continuation.yield(event)
                 }
 
                 let stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
 
+                if Self.isBluetoothAbort(process: process) {
+                    continuation.finish(throwing: Self.bluetoothAbortError())
+                    return
+                }
+                if sawStructuredError {
+                    continuation.finish()
+                    return
+                }
                 if let crash = Self.classifyFailure(process: process, stderr: stderrData) {
                     continuation.finish(throwing: crash)
                     return
@@ -434,11 +450,7 @@ public final class OffbeatCLI: Sendable {
 
     public func fetchStravaStatus() async throws -> StravaStatusDocument {
         let data = try await run(args: ["strava", "status", "--json"], timeout: Self.offlineReadTimeout)
-        let doc = try decode(StravaStatusDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(StravaStatusDocument.self, from: data)
     }
 
     public func disconnectStrava(noRevoke: Bool = false) async throws -> Data {
@@ -467,29 +479,17 @@ public final class OffbeatCLI: Sendable {
 
     public func importExport(path: String) async throws -> ImportDocument {
         let data = try await run(args: ["import", path, "--json"], timeout: 120)
-        let doc = try decode(ImportDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(ImportDocument.self, from: data)
     }
 
     public func exportData(format: String = "csv", outDir: String, days: Int = 30) async throws -> ExportDocument {
         let data = try await run(args: ["export", "--format", format, "--out", outDir, "--days", String(days), "--json"], timeout: 60)
-        let doc = try decode(ExportDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(ExportDocument.self, from: data)
     }
 
     public func backupDatabase(outDir: String, keep: Int = 7) async throws -> BackupDocument {
         let data = try await run(args: ["backup", "--out", outDir, "--keep", String(keep), "--json"], timeout: 60)
-        let doc = try decode(BackupDocument.self, from: data)
-        if !doc.ok, let err = doc.error {
-            throw OffbeatCLIError.commandFailed(code: err.code, message: err.message)
-        }
-        return doc
+        return try decode(BackupDocument.self, from: data)
     }
 
     // MARK: - Process runner
@@ -586,7 +586,6 @@ public final class OffbeatCLI: Sendable {
                     continuation.resume(throwing: OffbeatCLIError.cancelled)
                     return
                 }
-                state.process = process
                 state.lock.unlock()
 
                 ActiveProcessRegistry.shared.register(process)
@@ -607,18 +606,32 @@ public final class OffbeatCLI: Sendable {
                     return
                 }
 
-                let timeoutWork = DispatchWorkItem {
-                    state.lock.lock()
-                    let alreadyDone = state.resumed
-                    if !alreadyDone { state.timedOut = true }
-                    state.lock.unlock()
-                    guard !alreadyDone else { return }
-                    ActiveProcessRegistry.shared.terminateGracefully(process, graceSeconds: Self.gracefulTerminateSeconds)
-                }
+                // Publish process only after launch succeeds; if cancelled mid-launch, terminate immediately.
                 state.lock.lock()
-                state.timeoutWork = timeoutWork
+                state.process = process
+                let cancelledDuringLaunch = state.cancelled
+                var scheduledTimeout: DispatchWorkItem?
+                if !cancelledDuringLaunch {
+                    let work = DispatchWorkItem {
+                        state.lock.lock()
+                        let alreadyDone = state.resumed
+                        if !alreadyDone { state.timedOut = true }
+                        state.lock.unlock()
+                        guard !alreadyDone else { return }
+                        ActiveProcessRegistry.shared.terminateGracefully(process, graceSeconds: Self.gracefulTerminateSeconds)
+                    }
+                    state.timeoutWork = work
+                    scheduledTimeout = work
+                }
                 state.lock.unlock()
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + effectiveTimeout, execute: timeoutWork)
+
+                if cancelledDuringLaunch {
+                    DispatchQueue.global(qos: .utility).async {
+                        ActiveProcessRegistry.shared.terminateGracefully(process, graceSeconds: Self.gracefulTerminateSeconds)
+                    }
+                } else if let work = scheduledTimeout {
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + effectiveTimeout, execute: work)
+                }
 
                 // Drain stdout and stderr concurrently so >64 KB JSON output can never deadlock the pipe buffer.
                 group.enter()
@@ -671,11 +684,20 @@ public final class OffbeatCLI: Sendable {
                         return
                     }
 
-                    // Offbeat emits structured JSON even on exit code 2; prefer stdout if it looks like JSON.
+                    // Offbeat emits structured JSON even on exit code 2; probe `{ok: false, error: {...}}` on non-zero exit.
                     let trimmedOut = String(data: stdout, encoding: .utf8)?
                         .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     if !trimmedOut.isEmpty, trimmedOut.first == "{" || trimmedOut.first == "[" {
-                        continuation.resume(returning: Data(trimmedOut.utf8))
+                        let jsonData = Data(trimmedOut.utf8)
+                        if process.terminationStatus != 0,
+                           trimmedOut.first == "{",
+                           let probe = try? JSONDecoder().decode(ErrorEnvelopeProbe.self, from: jsonData),
+                           probe.ok == false,
+                           let err = probe.error {
+                            continuation.resume(throwing: OffbeatCLIError.commandFailed(code: err.code, message: err.message))
+                            return
+                        }
+                        continuation.resume(returning: jsonData)
                         return
                     }
 
@@ -700,6 +722,11 @@ public final class OffbeatCLI: Sendable {
                 }
             }
         }
+    }
+
+    private struct ErrorEnvelopeProbe: Decodable {
+        let ok: Bool?
+        let error: CLIErrorPayload?
     }
 
     internal static func isBluetoothAbort(process: Process) -> Bool {

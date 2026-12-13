@@ -101,6 +101,7 @@ public enum StrapOperation: String, Equatable, Sendable {
     case status
     case live
     case alarm
+    case doctor
 }
 
 /// Safe `UNUserNotificationCenter` wrapper that gracefully no-ops in unbundled processes (`swift test`, `swift run`).
@@ -290,7 +291,7 @@ public final class AppStore {
     private var autoSyncTask: Task<Void, Never>?
     private var wakeCatchUpTask: Task<Void, Never>?
     private var liveTask: Task<Void, Never>?
-    private var lastSyncAttemptAt: Date?
+    internal var lastSyncAttemptAt: Date?
     private var lastNotifiedNightDate: String?
     private var hasStarted: Bool = false
     private var needsRefresh: Bool = false
@@ -607,10 +608,10 @@ public final class AppStore {
             return
         }
         activeStrapOp = .status
-        isLoading = true
         defer {
-            activeStrapOp = nil
-            isLoading = false
+            if activeStrapOp == .status {
+                activeStrapOp = nil
+            }
         }
         do {
             let onlineStatus = try await cli.fetchStatus(offline: false)
@@ -636,9 +637,15 @@ public final class AppStore {
             lastSyncMessage = "Connecting to strap…"
         }
         defer {
-            activeStrapOp = nil
+            if activeStrapOp == .sync {
+                activeStrapOp = nil
+            }
             isSyncing = false
-            updateNextSyncDate()
+            if background {
+                updateNextSyncDate()
+            } else {
+                rescheduleAutoSync()
+            }
         }
 
         if demoMode {
@@ -744,7 +751,8 @@ public final class AppStore {
             liveTask = Task { [weak self] in
                 guard let self else { return }
                 defer {
-                    self.activeStrapOp = nil
+                    if self.activeStrapOp == .live { self.activeStrapOp = nil }
+                    self.liveTask = nil
                     self.livePhase = "stopped"
                 }
                 self.livePhase = "streaming"
@@ -766,7 +774,8 @@ public final class AppStore {
         liveTask = Task { [weak self] in
             guard let self else { return }
             defer {
-                self.activeStrapOp = nil
+                if self.activeStrapOp == .live { self.activeStrapOp = nil }
+                self.liveTask = nil
                 if self.livePhase == "streaming" || self.livePhase == "connecting" {
                     self.livePhase = "stopped"
                 }
@@ -794,18 +803,33 @@ public final class AppStore {
     }
 
     public func stopLiveHR() {
-        liveTask?.cancel()
-        liveTask = nil
-        if activeStrapOp == .live {
-            activeStrapOp = nil
+        if let task = liveTask {
+            task.cancel()
+            // `liveTask`'s defer releases `activeStrapOp == .live` once the child process finishes unwinding.
+        } else {
+            if activeStrapOp == .live {
+                activeStrapOp = nil
+            }
+            livePhase = "stopped"
         }
-        livePhase = "stopped"
     }
 
     // MARK: - Diagnostics, Profile, Journal, Workouts, Cycle, Strava, Data tools
 
     public func runDoctor(noBluetooth: Bool = false) async {
         guard !demoMode else { return }
+        if !noBluetooth {
+            guard activeStrapOp == nil else {
+                lastSyncMessage = "Strap is busy (\(activeStrapOp?.rawValue ?? "running"))."
+                return
+            }
+            activeStrapOp = .doctor
+        }
+        defer {
+            if !noBluetooth, activeStrapOp == .doctor {
+                activeStrapOp = nil
+            }
+        }
         do {
             doctorReport = try await cli.fetchDoctor(noBluetooth: noBluetooth)
             lastError = nil
