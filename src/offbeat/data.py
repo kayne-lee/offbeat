@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 
 from .jsonout import timestamp
-from .metrics import compute_days, day_minute_series
-from .sleep_stages import personal_priors_from_store
+from .metrics import compute_days, day_minute_series, main_sleep_samples
+from .sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from .store import Store
 
 BASELINE_DAYS = 14
@@ -88,6 +88,79 @@ def records(db: str | Path, kind: str, start: str | None = None, end: str | None
                    and (not end or (r.get(column) or "9999")[:10] <= end)),
                   key=lambda r: r.get(column) or "")
     return {"kind": kind, "matched": len(rows), "records": rows[-max(1, limit):]}
+
+
+def no_stages(date: str) -> dict:
+    return {
+        "date": date,
+        "available": False,
+        "personalized": False,
+        "model": None,
+        "epoch_seconds": EPOCH_SECONDS,
+        "totals_min": None,
+        "epochs": [],
+    }
+
+
+def build_day_stages(store: Store, date: str, *, tz=None, priors=None) -> dict:
+    """Compute 30-second sleep-stage hypnogram for one date from an open Store."""
+    d = dt.date.fromisoformat(date)
+    tz = tz or dt.datetime.now().astimezone().tzinfo
+    start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(12), tz).timestamp())
+    end = int(dt.datetime.combine(d, dt.time(18), tz).timestamp())
+    window = store.samples(start, end)
+    if priors is None:
+        priors = personal_priors_from_store(store)
+    found = main_sleep_samples(window, d, tz)
+    if found is None:
+        return no_stages(date)
+    _, _, sleep = found
+    result = stage_night(sleep, personal_priors=priors)
+    return no_stages(date) if result is None else result.to_dict(date)
+
+
+def build_day_view(store: Store, date: str, *, tz=None, include_stages: bool = False) -> dict:
+    """Minute-by-minute HR series, detected activities, sport catalog, and optional sleep stages for one date."""
+    from .activities import PersonalSportModel, SPORT_CATALOG, load_activity_feedback
+    from .fitness import detect_workouts, load_workout_labels, normalized_rhr
+    from .profile import load_profile
+    from .strava import load_strava_uploads
+
+    d = dt.date.fromisoformat(date)
+    tz = tz or dt.datetime.now().astimezone().tzinfo
+    start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(20), tz).timestamp())
+    end = int(dt.datetime.combine(d + dt.timedelta(days=1), dt.time(0), tz).timestamp())
+    day_start = int(dt.datetime.combine(d, dt.time(0), tz).timestamp())
+
+    store.backfill_imu(day_start, end)
+    samples = store.samples(start, end)
+    priors = personal_priors_from_store(store)
+    day_samples = [s for s in samples if s.t >= day_start]
+    activities: list[dict] = []
+    if day_samples:
+        profile = load_profile(store)
+        recent_days = compute_days(store, 14, tz=tz, today=d)
+        obs_max = [x.max_hr for x in recent_days if x.max_hr is not None]
+        hr_max = profile.max_hr_info(obs_max, today=d)["max_hr"]
+        rhrs = [r for x in recent_days if (r := normalized_rhr(x)) is not None]
+        rhr_med = statistics.median(rhrs) if rhrs else None
+        activities = detect_workouts(
+            day_samples, profile, hr_max, rhr_med, tz=tz,
+            labels=load_workout_labels(store), today=d,
+            personal=PersonalSportModel.from_store(store),
+            feedback=load_activity_feedback(store),
+        )
+        uploads_map = load_strava_uploads(store)
+        for act in activities:
+            up = uploads_map.get(act["id"])
+            act["strava_uploaded"] = up is not None
+            act["strava_activity_id"] = up["strava_activity_id"] if up else None
+
+    minutes = day_minute_series(samples, d, tz, personal_priors=priors)
+    out = {"date": date, "minutes": minutes, "activities": activities, "sport_catalog": list(SPORT_CATALOG)}
+    if include_stages:
+        out["stages"] = build_day_stages(store, date, tz=tz, priors=priors)
+    return out
 
 
 def day_detail(db: str | Path, date: str, step_minutes: int = 1) -> dict:

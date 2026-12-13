@@ -94,7 +94,7 @@ struct StrapSyncView: View {
                         Text("Check strap")
                     }
                     .buttonStyle(OffbeatPillButtonStyle(variant: .ghost))
-                    .disabled(store.isLoading || store.isSyncing)
+                    .disabled(store.isLoading || store.isStrapBusy)
                 }
             }
             .padding(22)

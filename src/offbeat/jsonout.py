@@ -13,6 +13,7 @@ SCHEMA_VERSION = 1
 FIELDS = {
     "status": {"strap": None, "database": None},
     "report": {"days_requested": None, "days": []},
+    "day": {"date": None, "minutes": [], "activities": [], "sport_catalog": [], "stages": None},
     "doctor": {"checks": []},
     "import": {"counts": None, "first_date": None, "last_date": None},
     "sync": {"strap_name": None, "complete": False, "chunks": 0, "new_records": 0, "seconds": None,

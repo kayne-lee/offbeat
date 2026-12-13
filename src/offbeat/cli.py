@@ -152,19 +152,38 @@ async def _status(args) -> int:
 
 
 async def _live(args) -> int:
+    as_json = getattr(args, "json", False)
+
+    def emit_event(obj: dict) -> None:
+        print(json.dumps(obj), flush=True)
+
     def on_hr(hr: int, rr: list[int]) -> None:
-        print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {' '.join(map(str, rr))}", flush=True)
+        if as_json:
+            emit_event({"type": "hr", "t": round(time.time(), 2), "bpm": int(hr), "rr_ms": [int(x) for x in rr]})
+        else:
+            print(f"{time.strftime('%H:%M:%S')}  {hr} bpm  rr {' '.join(map(str, rr))}", flush=True)
 
     try:
+        if as_json:
+            emit_event({"type": "state", "phase": "connecting", "running": True})
         async with strap.connect(args.scan_timeout, args.pairing_timeout) as link:
+            if as_json:
+                emit_event({"type": "state", "phase": "streaming", "running": True, "strap_name": link.name})
+            else:
+                print(f"streaming from {link.name} for {args.seconds}s (Ctrl-C to stop)")
             await start_live_hr(link, on_hr)
-            print(f"streaming from {link.name} for {args.seconds}s (Ctrl-C to stop)")
             try:
                 await asyncio.sleep(args.seconds)
             finally:
                 await stop_live_hr(link)
+        if as_json:
+            emit_event({"type": "state", "phase": "stopped", "running": False})
     except strap.error_types() as e:
-        return _fail(args, *strap.describe_error(e))
+        code, msg = strap.describe_error(e)
+        if as_json:
+            emit_event({"type": "state", "phase": "failed", "running": False, "error": {"code": code, "message": msg}})
+            return 2
+        return _fail(args, code, msg)
     return 0
 
 
@@ -172,13 +191,27 @@ def _report(args) -> int:
     if getattr(args, "period", None):
         from .life_cli import cmd_period_report
         return cmd_period_report(args)
-    with Store(args.db) as store:
+    with_normals = getattr(args, "with_normals", False)
+    if not Path(args.db).is_file():
         if args.json:
-            days = compute_days(store, args.days)
-            emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
+            extra = {"normals": []} if with_normals else {}
+            emit(document("report", days_requested=args.days, days=[], **extra))
             return 0
-        history = compute_days(store, args.days, lead=WINDOW_DAYS)
-        days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
+        days, normals = [], []
+    else:
+        with Store(args.db, readonly=True) as store:
+            if args.json:
+                if with_normals:
+                    history = compute_days(store, args.days, lead=WINDOW_DAYS)
+                    days = history[WINDOW_DAYS:]
+                    normals = assess(history, respiratory_rates(store))[WINDOW_DAYS:]
+                    emit(document("report", days_requested=args.days, days=[d.row() for d in days], normals=normals))
+                else:
+                    days = compute_days(store, args.days)
+                    emit(document("report", days_requested=args.days, days=[d.row() for d in days]))
+                return 0
+            history = compute_days(store, args.days, lead=WINDOW_DAYS)
+            days, normals = history[WINDOW_DAYS:], assess(history, respiratory_rates(store))[WINDOW_DAYS:]
     cols = [("date", 10), ("sleep_start", 5), ("sleep_end", 5), ("asleep_h", 5), ("sleep_perf", 5), ("hrv_ms", 6),
             ("resting_hr", 5), ("recovery", 5), ("strain", 6), ("steps", 6), ("skin_temp_c", 6), ("spo2_pct", 5),
             ("source", 6)]
@@ -192,6 +225,40 @@ def _report(args) -> int:
     print("\nfrom: strap = estimated on this Mac; whoop = WHOOP's own score, from your imported export.")
     print("Recovery needs about a week of nights to settle (imported nights count toward it).")
     print("\n".join(report_notes(normals, tuple(c for c, _ in cols))))
+    return 0
+
+
+def _day(args) -> int:
+    from .activities import SPORT_CATALOG
+    from .data import build_day_view, no_stages
+
+    try:
+        dt.date.fromisoformat(args.date)
+    except ValueError as e:
+        return _fail(args, "invalid_date", str(e))
+    if not Path(args.db).is_file():
+        payload = {
+            "date": args.date,
+            "minutes": [],
+            "activities": [],
+            "sport_catalog": list(SPORT_CATALOG),
+            "stages": no_stages(args.date),
+        }
+    else:
+        with Store(args.db, readonly=True) as store:
+            payload = build_day_view(store, args.date, include_stages=True)
+    if args.json:
+        emit(document("day", **payload))
+        return 0
+    print(f"Day {payload['date']}: {len(payload['minutes'])} minute points, {len(payload['activities'])} activities")
+    st = payload.get("stages") or {}
+    if st.get("available") and st.get("totals_min"):
+        t = st["totals_min"]
+        print(f"  sleep stages ({st.get('model')}): wake {t.get('wake', 0)}m, light {t.get('light', 0)}m, "
+              f"deep {t.get('deep', 0)}m, rem {t.get('rem', 0)}m")
+    for act in payload["activities"]:
+        print(f"  workout {act.get('start') or '--:--'}-{act.get('end') or '--:--'}: {act['label']} "
+              f"({act['duration_min']}m, avg {act.get('avg_hr') or '-'} bpm)")
     return 0
 
 
@@ -676,9 +743,9 @@ def _strava(args) -> int:
 
 def _add_agent_arguments(sub) -> None:
     """--json, non-interactive time limits, and the doctor and mcp commands."""
-    for name in ("sync", "status", "report", "import"):
+    for name in ("sync", "status", "report", "day", "import", "live"):
         sub.choices[name].add_argument("--json", action="store_true",
-                                       help="print one JSON document instead of text (see docs/json.md)")
+                                       help="print JSON output instead of text (see docs/json.md)")
     for name in ("sync", "status", "live"):
         p = sub.choices[name]
         p.add_argument("--scan-timeout", type=float, default=strap.SCAN_TIMEOUT,
@@ -720,6 +787,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("report", help="daily sleep, HRV, resting HR, recovery and strain")
     p.add_argument("--days", type=int, default=7)
     p.add_argument("--period", choices=("weekly", "monthly"), default=None, help="weekly or monthly comparison report")
+    p.add_argument("--with-normals", action="store_true", help="include 28-day personal normals in --json output")
+    p = sub.add_parser("day", help="minute-by-minute heart rate, sleep stages, and detected activities for one date")
+    p.add_argument("date", help="ISO date YYYY-MM-DD")
     p = sub.add_parser("import", help="import the data export WHOOP emailed you (my_whoop_data_*.zip)")
     p.add_argument("path", help="the .zip, or the folder you unzipped it into")
     p = sub.add_parser("export", help="export daily/seconds CSV, TCX workouts, or Apple Health JSON")
@@ -801,11 +871,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--wake", default=None, help="target wake time HH:MM for sleep planner")
     p.add_argument("--json", action="store_true")
 
-    p = sub.add_parser("workouts", help="auto-detected and imported workouts (confirm, relabel, merge, dismiss)")
+    p = sub.add_parser("workouts", help="auto-detected and imported workouts (confirm, relabel, merge, dismiss, restore)")
     p.add_argument("--days", type=int, default=30)
     p.add_argument("--set-label", nargs=2, metavar=("WORKOUT_ID", "LABEL"), default=None)
     p.add_argument("--confirm", metavar="WORKOUT_ID", default=None, help="confirm a detected activity and train your personal sport model")
     p.add_argument("--dismiss", metavar="WORKOUT_ID", default=None, help="dismiss a false-positive detected activity")
+    p.add_argument("--restore", metavar="WORKOUT_ID", default=None, help="restore a previously dismissed detected activity")
     p.add_argument("--merge", nargs=2, metavar=("ID1", "ID2"), default=None, help="merge two adjacent detected activities")
     p.add_argument("--json", action="store_true")
 
@@ -901,9 +972,9 @@ def _run(args) -> int:
         from .life_cli import cmd_cycle, cmd_journal, cmd_life, cmd_profile, cmd_workouts
         return {"profile": cmd_profile, "life": cmd_life, "workouts": cmd_workouts,
                 "journal": cmd_journal, "cycle": cmd_cycle}[args.cmd](args)
-    return {"report": _report, "export": _export, "backup": _backup, "schedule": _schedule, "summarize": _summarize,
-            "web": _web, "import": _import, "calibrate": _calibrate, "doctor": _doctor, "mcp": _mcp,
-            "strava": _strava}[args.cmd](args)
+    return {"report": _report, "day": _day, "export": _export, "backup": _backup, "schedule": _schedule,
+            "summarize": _summarize, "web": _web, "import": _import, "calibrate": _calibrate, "doctor": _doctor,
+            "mcp": _mcp, "strava": _strava}[args.cmd](args)
 
 
 if __name__ == "__main__":

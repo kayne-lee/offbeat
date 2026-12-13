@@ -18,28 +18,23 @@ from urllib.parse import parse_qs, urlparse
 
 from .. import __version__
 from ..activities import (
-    PersonalSportModel,
     SPORT_CATALOG,
     activity_feedback_stamp,
-    load_activity_feedback,
     merge_activities,
     restore_activity,
     save_activity_feedback,
 )
 from ..baselines import WINDOW_DAYS, assess, payload, respiratory_rates
+from ..data import build_day_stages, build_day_view
 from ..fitness import (
-    detect_workouts,
-    load_workout_labels,
-    normalized_rhr,
     save_workout_label,
     workout_labels_stamp,
 )
 from ..journal import compute_journal_impacts, journal_stamp, load_entries, log_entry
 from ..life import build_life_overview, cycle_logs_stamp, log_period_start
-from ..metrics import compute_days, day_minute_series, main_sleep_samples
+from ..metrics import compute_days
 from ..personal_recovery import load_recovery_model, recovery_model_stamp
 from ..profile import load_profile, profile_stamp, update_profile
-from ..sleep_stages import EPOCH_SECONDS, personal_priors_from_store, stage_night
 from ..store import Store
 from ..strava import (
     StravaClient,
@@ -47,7 +42,6 @@ from ..strava import (
     StravaError,
     build_authorize_url,
     default_transport,
-    load_strava_uploads,
     strap_workouts,
     strava_status as get_strava_status,
     strava_uploads_stamp,
@@ -173,42 +167,14 @@ class App:
             store.close()
 
     def day(self, date: str) -> dict:
-        d = dt.date.fromisoformat(date)
+        dt.date.fromisoformat(date)
         if self.demo:
             return {"date": date, "minutes": demo.minutes(date), "activities": [], "sport_catalog": list(SPORT_CATALOG)}
-        tz = dt.datetime.now().astimezone().tzinfo
-        start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(20), tz).timestamp())
-        end = int(dt.datetime.combine(d + dt.timedelta(days=1), dt.time(0), tz).timestamp())
-        day_start = int(dt.datetime.combine(d, dt.time(0), tz).timestamp())
         store = Store(self.db)
         try:
-            store.backfill_imu(day_start, end)
-            samples = store.samples(start, end)
-            priors = personal_priors_from_store(store)
-            day_samples = [s for s in samples if s.t >= day_start]
-            activities: list[dict] = []
-            if day_samples:
-                profile = load_profile(store)
-                recent_days = compute_days(store, 14, tz=tz, today=d)
-                obs_max = [x.max_hr for x in recent_days if x.max_hr is not None]
-                hr_max = profile.max_hr_info(obs_max, today=d)["max_hr"]
-                rhrs = [r for x in recent_days if (r := normalized_rhr(x)) is not None]
-                rhr_med = statistics.median(rhrs) if rhrs else None
-                activities = detect_workouts(
-                    day_samples, profile, hr_max, rhr_med, tz=tz,
-                    labels=load_workout_labels(store), today=d,
-                    personal=PersonalSportModel.from_store(store),
-                    feedback=load_activity_feedback(store),
-                )
-                uploads_map = load_strava_uploads(store)
-                for act in activities:
-                    up = uploads_map.get(act["id"])
-                    act["strava_uploaded"] = up is not None
-                    act["strava_activity_id"] = up["strava_activity_id"] if up else None
+            return build_day_view(store, date, include_stages=False)
         finally:
             store.close()
-        minutes = day_minute_series(samples, d, tz, personal_priors=priors)
-        return {"date": date, "minutes": minutes, "activities": activities, "sport_catalog": list(SPORT_CATALOG)}
 
     def recovery_model(self) -> dict:
         if self.demo:
@@ -223,24 +189,14 @@ class App:
         return {"demo": False, "model": "personal" if model.active else "default", **model.to_dict()}
 
     def stages(self, date: str) -> dict:
-        d = dt.date.fromisoformat(date)
+        dt.date.fromisoformat(date)
         if self.demo:
             return demo.stages(date)
-        tz = dt.datetime.now().astimezone().tzinfo
-        start = int(dt.datetime.combine(d - dt.timedelta(days=1), dt.time(12), tz).timestamp())
-        end = int(dt.datetime.combine(d, dt.time(18), tz).timestamp())
         store = Store(self.db)
         try:
-            window = store.samples(start, end)
-            priors = personal_priors_from_store(store)
+            return build_day_stages(store, date)
         finally:
             store.close()
-        found = main_sleep_samples(window, d, tz)
-        if found is None:
-            return _no_stages(date)
-        _, _, sleep = found
-        result = stage_night(sleep, personal_priors=priors)
-        return _no_stages(date) if result is None else result.to_dict(date)
 
     def profile_get(self) -> dict:
         if self.demo:
@@ -481,18 +437,6 @@ class App:
             return res
         finally:
             store.close()
-
-
-def _no_stages(date: str) -> dict:
-    return {
-        "date": date,
-        "available": False,
-        "personalized": False,
-        "model": None,
-        "epoch_seconds": EPOCH_SECONDS,
-        "totals_min": None,
-        "epochs": [],
-    }
 
 
 def _baseline(rows: list[dict]) -> dict:

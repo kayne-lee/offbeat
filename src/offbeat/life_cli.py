@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sys
+from pathlib import Path
 
 from .fitness import save_workout_label
 from .journal import BUILTIN_BEHAVIORS, compute_journal_impacts, load_entries, log_entry
@@ -60,8 +61,13 @@ def cmd_profile(args) -> int:
     return 0
 
 
+def _open_readonly_or_memory(db: str | Path) -> Store:
+    """Open an existing DB read-only, or an empty in-memory Store so read commands never create an empty file."""
+    return Store(db, readonly=True) if Path(db).is_file() else Store(":memory:")
+
+
 def cmd_life(args) -> int:
-    store = Store(args.db)
+    store = _open_readonly_or_memory(args.db)
     try:
         ov = build_life_overview(store, days_count=args.days, date=args.date, wake_time=args.wake)
     except ValueError as e:
@@ -162,7 +168,7 @@ def cmd_life(args) -> int:
 
 
 def cmd_period_report(args) -> int:
-    store = Store(args.db)
+    store = _open_readonly_or_memory(args.db)
     try:
         ov = build_life_overview(store, days_count=60)
     finally:
@@ -201,9 +207,16 @@ def cmd_period_report(args) -> int:
 
 
 def cmd_workouts(args) -> int:
-    from .activities import merge_activities, save_activity_feedback
+    from .activities import merge_activities, restore_activity, save_activity_feedback
 
-    store = Store(args.db)
+    is_write = bool(
+        getattr(args, "dismiss", None)
+        or getattr(args, "restore", None)
+        or getattr(args, "confirm", None)
+        or args.set_label
+        or getattr(args, "merge", None)
+    )
+    store = Store(args.db) if is_write else _open_readonly_or_memory(args.db)
     try:
         if getattr(args, "dismiss", None):
             saved = save_activity_feedback(store, args.dismiss, "dismissed")
@@ -211,6 +224,13 @@ def cmd_workouts(args) -> int:
                 print(json.dumps(saved, indent=2))
             else:
                 print(f"Dismissed {saved['workout_id']}")
+            return 0
+        if getattr(args, "restore", None):
+            saved = restore_activity(store, args.restore)
+            if args.json:
+                print(json.dumps(saved, indent=2))
+            else:
+                print(f"Restored {saved['workout_id']}")
             return 0
         if getattr(args, "confirm", None) or args.set_label or getattr(args, "merge", None):
             ov = build_life_overview(store, days_count=max(args.days, 30))

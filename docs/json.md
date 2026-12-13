@@ -1,18 +1,19 @@
 # `--json` output
 
-`doctor`, `status`, `sync`, `report`, `import`, `backup` and `schedule` emit a versioned single-line JSON envelope (`schema_version: 1`).
+`doctor`, `status`, `sync`, `report`, `day`, `import`, `backup` and `schedule` emit a versioned single-line JSON envelope (`schema_version: 1`).
+`live --json` emits newline-delimited JSON (NDJSON) events flushed per line.
 Additional analytics and Life commands (`calibrate`, `profile`, `life`, `workouts`, `journal`, `cycle`, and
 `report --period weekly|monthly`) also accept `--json` and emit their domain JSON object directly. Anything else goes
 to stderr. A mistake in the arguments themselves is reported by the usual usage message on stderr, with no document.
 
 Current envelope `schema_version`: **1**. Within a version, keys may be added; they are not removed, renamed or retyped.
 
-## Versioned envelope (`doctor`, `status`, `sync`, `report`, `import`, `backup`, `schedule`)
+## Versioned envelope (`doctor`, `status`, `sync`, `report`, `day`, `import`, `backup`, `schedule`)
 
 | Key | Type | |
 |---|---|---|
 | `schema_version` | int | |
-| `command` | string | `doctor`, `status`, `sync`, `report`, `import`, `backup`, or `schedule` |
+| `command` | string | `doctor`, `status`, `sync`, `report`, `day`, `import`, `backup`, or `schedule` |
 | `ok` | bool | |
 | `error` | `null` or `{"code", "message"}` | `message` is one line saying what to do |
 
@@ -85,6 +86,26 @@ Messages are for reading, not parsing. They contain counts, never health values.
 | `coverage_h` | hours or null | strap data recorded that day |
 | `source` | `"strap"`, `"whoop"` or null | computed by Offbeat, from a WHOOP export, or no data |
 
+With `--with-normals`, an additional `"normals"` list (same length and order as `days`) is included with 28-day personal baseline comparisons (`{date, source, metrics, flags}`).
+
+## `day`
+
+`offbeat day YYYY-MM-DD --json` returns detailed intraday series, sleep stages, and detected activities for one date:
+
+| Key | Type | |
+|---|---|---|
+| `date` | `YYYY-MM-DD` | requested date |
+| `minutes` | list of `{t, hr, state}` | per-minute heart rate from 20:00 the prior evening through midnight |
+| `activities` | list of objects | auto-detected strap workouts for that date |
+| `sport_catalog` | list of strings | supported sport labels |
+| `stages` | object or null | 30-second hypnogram (`available`, `personalized`, `model`, `epoch_seconds`, `totals_min`, `epochs`) |
+
+## `live --json` (NDJSON stream)
+
+Emits one JSON object per line, flushed immediately:
+- State events: `{"type": "state", "phase": "connecting"|"streaming"|"stopped"|"failed", "running": bool, "strap_name"?: string, "error"?: {"code", "message"}}`
+- Heart-rate readings: `{"type": "hr", "t": number, "bpm": int, "rr_ms": [int, ...]}`
+
 ## `import`
 
 `counts`: `{cycles, sleeps, workouts, journal}` (rows read from the export) or `null` on error.
@@ -141,6 +162,7 @@ Returns a period rollup: `period`, `start_date`, `end_date`, `previous_start`, `
 - Default: list of detected and imported workouts (`id`, `date`, `start`, `end`, `duration_min`, `avg_hr`, `max_hr`,
   `strain`, `calories_kcal`, `label`, `source`).
 - With `--set-label ID LABEL`: `{"workout_id", "label"}`.
+- With `--confirm ID` / `--dismiss ID` / `--restore ID`: feedback record (`{"workout_id", "status", ...}`).
 
 ### `journal`
 
