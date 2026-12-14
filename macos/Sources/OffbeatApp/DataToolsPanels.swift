@@ -100,6 +100,7 @@ struct WhoopImportDropzone: View {
     }
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard !isImporting else { return false }
         guard let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else {
             return false
         }
@@ -111,34 +112,44 @@ struct WhoopImportDropzone: View {
                 return nil
             }()
             guard let resolvedURL else { return }
+            let fileURL = (resolvedURL as NSURL).filePathURL ?? resolvedURL.standardizedFileURL
+            guard fileURL.isFileURL else { return }
             Task { @MainActor in
-                runImport(url: resolvedURL)
+                runImport(url: fileURL)
             }
         }
         return true
     }
 
     private func runImport(url: URL) {
+        guard !isImporting else { return }
         importError = nil
         importResult = nil
         if store.demoMode {
             importError = "Turn off Demo Mode before importing a WHOOP export."
             return
         }
+        let accessed = url.startAccessingSecurityScopedResource()
         var isDir: ObjCBool = false
         let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
         guard exists, isDir.boolValue || url.pathExtension.lowercased() == "zip" else {
+            if accessed { url.stopAccessingSecurityScopedResource() }
             importError = "\(url.lastPathComponent) isn't a .zip export. Choose the my_whoop_data_….zip file WHOOP emailed you."
             return
         }
         isImporting = true
         Task {
-            defer { isImporting = false }
-            if let doc = await store.importWhoopExport(path: url.path) {
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+                isImporting = false
+            }
+            do {
+                let doc = try await store.cli.importExport(path: url.path)
+                await store.refresh()
                 importResult = doc
                 onImported?(doc)
-            } else {
-                importError = store.lastError ?? "Import failed."
+            } catch {
+                importError = error.localizedDescription
             }
         }
     }
@@ -329,13 +340,14 @@ struct ExportBackupPanel: View {
         let days = window.rawValue
         Task {
             defer { activeExportFormat = nil }
-            if let doc = await store.exportData(format: format, outDir: dir.path, days: days) {
+            do {
+                let doc = try await store.cli.exportData(format: format, outDir: dir.path, days: days)
                 let count = doc.files?.count ?? doc.count ?? 0
                 let firstPath = doc.files?.first.map { URL(fileURLWithPath: $0) } ?? dir
                 exportURL = firstPath
                 exportNote = "Exported \(format) (\(count) file\(count == 1 ? "" : "s")) to \(dir.lastPathComponent)."
-            } else {
-                toolError = store.lastError ?? "Export failed."
+            } catch {
+                toolError = error.localizedDescription
             }
         }
     }
@@ -349,15 +361,16 @@ struct ExportBackupPanel: View {
         isBackingUp = true
         Task {
             defer { isBackingUp = false }
-            if let doc = await store.backupDatabase(outDir: dir.path, keep: 7) {
+            do {
+                let doc = try await store.cli.backupDatabase(outDir: dir.path, keep: 7)
                 let target = doc.path.map { URL(fileURLWithPath: $0) } ?? dir
                 let sizeStr = doc.sizeBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
                 let keptStr = doc.kept.map { "\($0) kept" } ?? ""
                 let details = [sizeStr, keptStr].filter { !$0.isEmpty }.joined(separator: " · ")
                 backupURL = target
                 backupNote = "Backup saved: \(target.lastPathComponent)\(details.isEmpty ? "" : " (\(details))")."
-            } else {
-                toolError = store.lastError ?? "Backup failed."
+            } catch {
+                toolError = error.localizedDescription
             }
         }
     }
@@ -494,9 +507,12 @@ struct RecoveryModelPanel: View {
         isCalibrating = true
         Task {
             defer { isCalibrating = false }
-            await store.calibrateRecovery()
-            if store.calibration == nil, let err = store.lastError {
-                calibrationError = err
+            do {
+                let doc = try await store.cli.calibrateRecovery()
+                store.calibration = doc
+                await store.refresh()
+            } catch {
+                calibrationError = error.localizedDescription
             }
         }
     }
@@ -513,6 +529,7 @@ struct StravaPanel: View {
     @State private var busyAction: String?
     @State private var statusNote: String?
     @State private var errorMessage: String?
+    @State private var authTask: Task<Void, Never>?
 
     private struct PullLabelsResult: Decodable {
         let matched: Int?
@@ -626,6 +643,13 @@ struct StravaPanel: View {
                                 || clientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 || clientSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         )
+
+                        if busyAction == "connect" {
+                            Button("Cancel") {
+                                authTask?.cancel()
+                            }
+                            .buttonStyle(OffbeatPillButtonStyle(variant: .ghost, compact: true))
+                        }
                     }
 
                     Text("Set Authorization Callback Domain to 127.0.0.1 in your Strava API app. Connecting opens your browser to authorize locally.")
@@ -644,10 +668,15 @@ struct StravaPanel: View {
         }
         .task(id: store.demoMode) {
             guard !store.demoMode else { return }
-            await store.fetchStravaStatus()
+            await refreshStravaStatus()
             if let existing = store.stravaStatus?.clientId, clientId.isEmpty {
                 clientId = existing
             }
+        }
+        .onDisappear {
+            authTask?.cancel()
+            authTask = nil
+            clientSecret = ""
         }
     }
 
@@ -669,6 +698,14 @@ struct StravaPanel: View {
         }
     }
 
+    private func refreshStravaStatus() async {
+        do {
+            store.stravaStatus = try await store.cli.fetchStravaStatus()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func connectStrava() {
         let cid = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
         let csec = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -676,17 +713,29 @@ struct StravaPanel: View {
         busyAction = "connect"
         errorMessage = nil
         statusNote = nil
-        Task {
-            defer { busyAction = nil }
+        authTask?.cancel()
+        authTask = Task {
+            defer {
+                busyAction = nil
+                authTask = nil
+            }
             do {
                 _ = try await store.cli.runRaw(
-                    args: ["strava", "auth", "--client-id", cid, "--client-secret", csec, "--json"],
-                    timeout: 190
+                    args: ["strava", "auth", "--json"],
+                    timeout: 190,
+                    extraEnvironment: [
+                        "STRAVA_CLIENT_ID": cid,
+                        "STRAVA_CLIENT_SECRET": csec
+                    ]
                 )
                 clientSecret = ""
-                await store.fetchStravaStatus()
+                await refreshStravaStatus()
                 let who = store.stravaStatus?.athleteName ?? "Strava"
                 statusNote = "Connected as \(who)."
+            } catch is CancellationError {
+                statusNote = "Strava authorization cancelled."
+            } catch OffbeatCLIError.cancelled {
+                statusNote = "Strava authorization cancelled."
             } catch {
                 errorMessage = error.localizedDescription
             }
@@ -726,7 +775,7 @@ struct StravaPanel: View {
             do {
                 _ = try await store.cli.disconnectStrava()
                 clientSecret = ""
-                await store.fetchStravaStatus()
+                await refreshStravaStatus()
                 statusNote = "Disconnected and removed local tokens."
             } catch {
                 errorMessage = error.localizedDescription

@@ -121,8 +121,8 @@ struct StrapSyncView: View {
                     )
                 }
 
-                // Error-code-specific pairing help or sync status notice
-                if let err = store.lastError {
+                // Error-code-specific pairing help or sync status notice (deduplicate Live HR failures)
+                if let err = store.lastError, store.livePhase != "failed" {
                     PairingHelpView(code: store.lastErrorCode, message: err, retryLabel: "Sync now")
                 } else if let msg = store.lastSyncMessage {
                     noticeBox(msg, tint: OffbeatTheme.muted)
@@ -131,6 +131,7 @@ struct StrapSyncView: View {
                 // Primary strap actions + Run Doctor
                 HStack(spacing: 8) {
                     Button {
+                        if store.livePhase == "failed" { store.livePhase = nil }
                         Task { await store.syncNow() }
                     } label: {
                         HStack(spacing: 7) {
@@ -146,6 +147,7 @@ struct StrapSyncView: View {
                     .disabled(store.isStrapBusy)
 
                     Button {
+                        if store.livePhase == "failed" { store.livePhase = nil }
                         Task { await store.checkStrapOnline() }
                     } label: {
                         HStack(spacing: 6) {
@@ -159,6 +161,7 @@ struct StrapSyncView: View {
                     .disabled(store.isLoading || store.isStrapBusy)
 
                     Button {
+                        if store.livePhase == "failed" { store.livePhase = nil }
                         Task { await store.runDoctor(noBluetooth: false) }
                     } label: {
                         HStack(spacing: 6) {
@@ -255,8 +258,12 @@ struct StrapSyncView: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 0) {
-                kvRow("Last sync", Formatters.relativeISO(db?.lastSync), mono: true, tooltip: db?.lastSync)
-                kvRow("Next sync", formattedNextSync, mono: true)
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    VStack(spacing: 0) {
+                        kvRow("Last sync", Formatters.relativeISO(db?.lastSync, now: context.date), mono: true, tooltip: db?.lastSync)
+                        kvRow("Next sync", formattedNextSync(now: context.date), mono: true)
+                    }
+                }
                 kvRow("Path", db?.path ?? OffbeatCLI.defaultDatabasePath(), mono: true, selectable: true)
                 kvRow("CLI", store.resolvedInvocation, mono: true, selectable: true)
 
@@ -318,12 +325,14 @@ struct StrapSyncView: View {
 
     // MARK: - Helpers
 
-    private var formattedNextSync: String {
+    private func formattedNextSync(now: Date) -> String {
         if store.demoMode { return "Paused (Demo Mode)" }
+        if store.isSyncing { return "Syncing…" }
         if store.autoSyncInterval == .off { return "Off" }
         guard let next = store.nextSyncAt else { return "Scheduled (\(store.autoSyncInterval.label))" }
+        if next <= now { return "Due now" }
         let iso = ISO8601DateFormatter().string(from: next)
-        let rel = Formatters.relativeISO(iso)
+        let rel = Formatters.relativeISO(iso, now: now)
         let clock = next.formatted(date: .omitted, time: .shortened)
         return "\(rel) (\(clock))"
     }
@@ -448,7 +457,7 @@ struct PairingHelpView: View {
         let title: String
         let steps: [String]
         let footnote: String?
-        let openBluetoothSettings: Bool
+        let settingsURL: String?
     }
 
     private var guidance: Guidance? {
@@ -462,7 +471,7 @@ struct PairingHelpView: View {
                     "While it flashes blue, click \(retryLabel). macOS pairs in the background without a prompt; Offbeat retries for 45 seconds."
                 ],
                 footnote: "Never flashes blue? Unpair in the WHOOP app (Device Settings → Advanced). Listed in System Settings → Bluetooth? Choose Forget This Device and repeat step 2.",
-                openBluetoothSettings: false
+                settingsURL: nil
             )
         case "strap_not_found":
             return Guidance(
@@ -473,7 +482,7 @@ struct PairingHelpView: View {
                     "Click \(retryLabel) again."
                 ],
                 footnote: nil,
-                openBluetoothSettings: false
+                settingsURL: nil
             )
         case "bluetooth_off":
             return Guidance(
@@ -483,7 +492,7 @@ struct PairingHelpView: View {
                     "Click \(retryLabel) again."
                 ],
                 footnote: nil,
-                openBluetoothSettings: true
+                settingsURL: "x-apple.systempreferences:com.apple.BluetoothSettings"
             )
         case "bluetooth_denied":
             return Guidance(
@@ -493,7 +502,7 @@ struct PairingHelpView: View {
                     "Quit and reopen Offbeat, then click \(retryLabel)."
                 ],
                 footnote: nil,
-                openBluetoothSettings: true
+                settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
             )
         case "sigabrt":
             return Guidance(
@@ -504,7 +513,7 @@ struct PairingHelpView: View {
                     "Quit and reopen Offbeat, then click \(retryLabel)."
                 ],
                 footnote: nil,
-                openBluetoothSettings: true
+                settingsURL: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth"
             )
         default:
             return nil
@@ -538,9 +547,9 @@ struct PairingHelpView: View {
                 }
 
                 HStack(spacing: 12) {
-                    if g.openBluetoothSettings {
+                    if let settingsURL = g.settingsURL {
                         Button("Open Bluetooth Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+                            if let url = URL(string: settingsURL) {
                                 NSWorkspace.shared.open(url)
                             }
                         }

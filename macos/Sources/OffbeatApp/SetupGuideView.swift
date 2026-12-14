@@ -21,7 +21,7 @@ struct SetupGuideView: View {
     }
 
     private var importedCycles: Int {
-        store.status?.database?.counts?.whoopCycles ?? 0
+        store.demoMode ? 0 : (store.status?.database?.counts?.whoopCycles ?? 0)
     }
 
     private var importDone: Bool {
@@ -152,6 +152,7 @@ struct SetupGuideView: View {
 
                             if currentStep == 2 {
                                 Button {
+                                    if store.livePhase == "failed" { store.livePhase = nil }
                                     Task { await store.checkStrapOnline() }
                                 } label: {
                                     HStack(spacing: 6) {
@@ -164,9 +165,15 @@ struct SetupGuideView: View {
                                     }
                                 }
                                 .buttonStyle(OffbeatPillButtonStyle(variant: .dark, compact: true))
-                                .disabled(store.isStrapBusy)
+                                .disabled(store.demoMode || store.isStrapBusy)
 
-                                if let err = store.lastError, store.activeStrapOp == nil {
+                                if store.demoMode {
+                                    Text("Turn off Demo Mode above to pair and check your strap.")
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(OffbeatTheme.muted)
+                                }
+
+                                if let err = store.lastError, store.livePhase != "failed", store.activeStrapOp == nil {
                                     PairingHelpView(code: store.lastErrorCode, message: err, retryLabel: "Check connection")
                                 }
                             }
@@ -185,6 +192,7 @@ struct SetupGuideView: View {
 
                             if currentStep == 3 {
                                 Button {
+                                    if store.livePhase == "failed" { store.livePhase = nil }
                                     Task { await store.syncNow() }
                                 } label: {
                                     HStack(spacing: 6) {
@@ -209,7 +217,7 @@ struct SetupGuideView: View {
                                         .foregroundStyle(OffbeatTheme.muted)
                                 }
 
-                                if let err = store.lastError, !store.isSyncing {
+                                if let err = store.lastError, store.livePhase != "failed", !store.isSyncing {
                                     PairingHelpView(code: store.lastErrorCode, message: err, retryLabel: "Sync now")
                                 }
                             }

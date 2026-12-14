@@ -79,6 +79,11 @@ struct LiveHeartRatePanel: View {
         .onChange(of: isBeating) { _, beating in
             pulseExpanded = beating
         }
+        .onChange(of: store.demoMode) { _, _ in
+            if store.activeStrapOp == .live {
+                store.stopLiveHR()
+            }
+        }
         .onDisappear {
             if store.activeStrapOp == .live {
                 store.stopLiveHR()
