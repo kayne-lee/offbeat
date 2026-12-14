@@ -80,20 +80,22 @@ struct MenuBarView: View {
     private var heroCard: some View {
         card {
             VStack(alignment: .leading, spacing: 8) {
-                if let day = store.latestDay {
-                    recoveryBlock(day)
+                let day = store.latestDay
 
-                    HStack(spacing: 12) {
-                        stat("Sleep", Formatters.hoursMinutes(day.asleepH))
-                        stat("HRV", Formatters.number(day.hrvMs, suffix: " ms"))
-                        stat("Strain", Formatters.number(day.strain, decimals: 1))
-                    }
-                    .padding(.top, 2)
+                if let day {
+                    recoveryBlock(day)
                 } else {
                     Text("No data yet")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+
+                HStack(spacing: 12) {
+                    stat("Sleep", Formatters.hoursMinutes(day?.asleepH))
+                    stat("HRV", Formatters.number(day?.hrvMs, suffix: " ms"))
+                    stat("Strain", Formatters.number(day?.strain, decimals: 1))
+                }
+                .padding(.top, 2)
             }
         }
     }
@@ -111,14 +113,9 @@ struct MenuBarView: View {
             }
 
             if let recovery = day.recovery {
-                HStack(spacing: 6) {
-                    Text(Formatters.number(recovery, suffix: "%"))
-                        .font(.title2.weight(.semibold))
-                        .monospacedDigit()
-                    Circle()
-                        .fill(OffbeatTheme.recoveryColor(recovery))
-                        .frame(width: 7, height: 7)
-                }
+                Text(Formatters.number(recovery, suffix: "%"))
+                    .font(.title2.weight(.semibold))
+                    .monospacedDigit()
 
                 ProgressView(value: recovery, total: 100)
                     .tint(OffbeatTheme.recoveryColor(recovery))
@@ -130,7 +127,7 @@ struct MenuBarView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Recovery")
+        .accessibilityLabel("Recovery, \(Formatters.shortDate(day.date))")
         .accessibilityValue(day.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
     }
 
@@ -177,10 +174,14 @@ struct MenuBarView: View {
                     Task { await store.syncNow() }
                 }
             } label: {
-                Text(syncLabel)
+                HStack(spacing: 6) {
+                    if !store.demoMode && store.isSyncing {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                    Text(syncLabel)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
             .disabled(!store.demoMode && store.isSyncing)
             .accessibilityLabel(syncAccessibilityLabel)
             .help(store.demoMode ? "Inspect strap & local data settings" : "Sync WHOOP strap now")
@@ -189,8 +190,6 @@ struct MenuBarView: View {
                 onDismiss?()
                 AppWindowController.shared.openMainWindow()
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
             .accessibilityLabel("Open Offbeat dashboard")
             .help("Open the Offbeat window")
 
@@ -202,19 +201,19 @@ struct MenuBarView: View {
             } label: {
                 Image(systemName: "gearshape")
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
             .help("Settings")
             .accessibilityLabel("Settings")
 
             Button("Quit") {
                 NSApp.terminate(nil)
             }
-            .buttonStyle(.borderless)
-            .font(.caption)
+            .keyboardShortcut("q")
             .help("Quit Offbeat")
             .accessibilityLabel("Quit Offbeat")
         }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
     }
 
@@ -229,7 +228,12 @@ struct MenuBarView: View {
         if #available(macOS 26.0, *) {
             padded.glassEffect(.regular, in: .rect(cornerRadius: 16))
         } else {
-            padded.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            padded
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(.separator)
+                )
         }
     }
 
