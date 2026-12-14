@@ -115,6 +115,7 @@ struct OffbeatMark: View {
                 .stroke(OffbeatTheme.bg, style: StrokeStyle(lineWidth: max(1.5, size * 0.085), lineCap: .round, lineJoin: .round))
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -165,6 +166,7 @@ struct OffbeatPanel<Left: View, Right: View, Content: View>: View {
                     .tracking(-0.15)
                     .foregroundStyle(OffbeatTheme.fg)
                     .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 right
             }
@@ -215,6 +217,14 @@ struct OffbeatMonoBadge: View {
     }
 }
 
+extension View {
+    func offbeatFocusRing<S: Shape>(_ shape: S) -> some View {
+        self
+            .contentShape(shape)
+            .contentShape(.focusEffect, shape)
+    }
+}
+
 struct OffbeatPillButtonStyle: ButtonStyle {
     enum Variant {
         case dark
@@ -239,6 +249,7 @@ struct OffbeatPillButtonStyle: ButtonStyle {
                 Capsule()
                     .strokeBorder(variant == .ghost ? OffbeatTheme.border : Color.clear, lineWidth: 1)
             )
+            .offbeatFocusRing(Capsule())
             .opacity(configuration.isPressed ? 0.82 : 1.0)
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
@@ -275,6 +286,9 @@ struct OffbeatSegmentedBar<Option: Hashable & Identifiable>: View {
                         .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
+                .offbeatFocusRing(Capsule())
+                .accessibilityLabel(label(option))
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(3)
@@ -306,11 +320,53 @@ struct OffbeatPageContainer<Content: View>: View {
 }
 
 struct OffbeatEmptyState: View {
+    struct Action {
+        let title: String
+        let perform: () -> Void
+
+        init(_ title: String, perform: @escaping () -> Void) {
+            self.title = title
+            self.perform = perform
+        }
+    }
+
     let title: String
     let message: String
+    var primaryAction: Action?
+    var secondaryAction: Action?
+
+    init(
+        title: String,
+        message: String,
+        primaryAction: Action? = nil,
+        secondaryAction: Action? = nil
+    ) {
+        self.title = title
+        self.message = message
+        self.primaryAction = primaryAction
+        self.secondaryAction = secondaryAction
+    }
+
+    init(
+        title: String,
+        message: String,
+        primaryTitle: String,
+        primaryAction: @escaping () -> Void,
+        secondaryTitle: String? = nil,
+        secondaryAction: (() -> Void)? = nil
+    ) {
+        self.title = title
+        self.message = message
+        self.primaryAction = Action(primaryTitle, perform: primaryAction)
+        if let secondaryTitle, let secondaryAction {
+            self.secondaryAction = Action(secondaryTitle, perform: secondaryAction)
+        } else {
+            self.secondaryAction = nil
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(.system(size: 32, weight: .regular))
                 .tracking(-1.0)
@@ -319,20 +375,106 @@ struct OffbeatEmptyState: View {
                 .font(.system(size: 16))
                 .foregroundStyle(OffbeatTheme.body)
                 .frame(maxWidth: 560, alignment: .leading)
+
+            if primaryAction != nil || secondaryAction != nil {
+                HStack(spacing: 10) {
+                    if let primaryAction {
+                        Button(primaryAction.title, action: primaryAction.perform)
+                            .buttonStyle(OffbeatPillButtonStyle(variant: .dark))
+                    }
+                    if let secondaryAction {
+                        Button(secondaryAction.title, action: secondaryAction.perform)
+                            .buttonStyle(OffbeatPillButtonStyle(variant: .ghost))
+                    }
+                }
+                .padding(.top, 6)
+            }
         }
         .padding(.top, 24)
     }
 }
 
-/// Enables dragging the hidden-titlebar window from anywhere on its header/background.
-struct WindowDragAccessor: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { DragEnablingView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+/// Scopes window dragging to the header bar (never hijacks chart scrubbing or selection)
+/// and reports macOS Full Screen transitions so the header clears traffic lights only when present.
+struct HeaderWindowDragView: NSViewRepresentable {
+    var onFullScreenChange: ((Bool) -> Void)?
 
-    private final class DragEnablingView: NSView {
+    func makeNSView(context: Context) -> NSView {
+        let view = DragRegionView()
+        view.onFullScreenChange = onFullScreenChange
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? DragRegionView)?.onFullScreenChange = onFullScreenChange
+    }
+
+    private final class DragRegionView: NSView {
+        var onFullScreenChange: ((Bool) -> Void)?
+        private var observers: [NSObjectProtocol] = []
+
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                window.zoom(nil)
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                removeObservers()
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.isMovableByWindowBackground = true
+            removeObservers()
+            guard let window else { return }
+            // Keep dragging scoped strictly to this header region so charts/scroll views remain interactive.
+            window.isMovableByWindowBackground = false
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+            }
+
+            let center = NotificationCenter.default
+            let names: [Notification.Name] = [
+                NSWindow.willEnterFullScreenNotification,
+                NSWindow.didEnterFullScreenNotification,
+                NSWindow.willExitFullScreenNotification,
+                NSWindow.didExitFullScreenNotification
+            ]
+            for name in names {
+                let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] note in
+                    let noteName = note.name
+                    MainActor.assumeIsolated {
+                        guard let self, let window else { return }
+                        let entering = noteName == NSWindow.willEnterFullScreenNotification
+                            || noteName == NSWindow.didEnterFullScreenNotification
+                        let exiting = noteName == NSWindow.willExitFullScreenNotification
+                            || noteName == NSWindow.didExitFullScreenNotification
+                        let isFull = entering ? true : (exiting ? false : window.styleMask.contains(.fullScreen))
+                        self.onFullScreenChange?(isFull)
+                    }
+                }
+                observers.append(token)
+            }
+        }
+
+        private func removeObservers() {
+            let center = NotificationCenter.default
+            for token in observers {
+                center.removeObserver(token)
+            }
+            observers.removeAll()
         }
     }
 }
+
+/// Backwards-compatible alias for scoped drag region.
+typealias WindowDragAccessor = HeaderWindowDragView

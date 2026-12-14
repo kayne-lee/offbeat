@@ -494,8 +494,12 @@ public final class OffbeatCLI: Sendable {
 
     // MARK: - Process runner
 
-    public func runRaw(args: [String], timeout: TimeInterval = OffbeatCLI.offlineReadTimeout) async throws -> Data {
-        try await run(args: args, timeout: timeout)
+    public func runRaw(
+        args: [String],
+        timeout: TimeInterval = OffbeatCLI.offlineReadTimeout,
+        extraEnvironment: [String: String] = [:]
+    ) async throws -> Data {
+        try await run(args: args, timeout: timeout, extraEnvironment: extraEnvironment)
     }
 
     private func requireInvocation() throws -> CLIInvocation {
@@ -512,7 +516,11 @@ public final class OffbeatCLI: Sendable {
         return invocation
     }
 
-    private func buildProcess(invocation: CLIInvocation, args: [String]) -> Process {
+    private func buildProcess(
+        invocation: CLIInvocation,
+        args: [String],
+        extraEnvironment: [String: String] = [:]
+    ) -> Process {
         var fullArgs = invocation.prefixArgs
         if let db = databasePathOverride, !db.isEmpty {
             fullArgs += ["--db", (db as NSString).expandingTildeInPath]
@@ -541,11 +549,18 @@ public final class OffbeatCLI: Sendable {
         ]
         let currentPath = env["PATH"] ?? ""
         env["PATH"] = (extraPaths + [currentPath]).filter { !$0.isEmpty }.joined(separator: ":")
+        for (key, value) in extraEnvironment {
+            env[key] = value
+        }
         process.environment = env
         return process
     }
 
-    private func run(args: [String], timeout: TimeInterval) async throws -> Data {
+    private func run(
+        args: [String],
+        timeout: TimeInterval,
+        extraEnvironment: [String: String] = [:]
+    ) async throws -> Data {
         try Task.checkCancellation()
         let invocation = try requireInvocation()
 
@@ -565,7 +580,7 @@ public final class OffbeatCLI: Sendable {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let process = buildProcess(invocation: invocation, args: args)
+                let process = buildProcess(invocation: invocation, args: args, extraEnvironment: extraEnvironment)
                 let outPipe = Pipe()
                 let errPipe = Pipe()
                 process.standardOutput = outPipe
