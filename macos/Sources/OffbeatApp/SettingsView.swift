@@ -4,7 +4,6 @@ import OffbeatCore
 
 struct SettingsView: View {
     @Bindable var store: AppStore
-    @AppStorage(OffbeatAppStorageKey.showMenuBarRecovery) private var showMenuBarRecovery = true
     @AppStorage(OffbeatAppStorageKey.globalHotkeyEnabled) private var globalHotkeyEnabled = false
 
     var body: some View {
@@ -16,8 +15,6 @@ struct SettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-
-                Toggle("Show Recovery % in Menu Bar", isOn: $showMenuBarRecovery)
             }
 
             Section("CLI & Database") {

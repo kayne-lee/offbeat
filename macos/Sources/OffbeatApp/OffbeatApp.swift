@@ -4,7 +4,6 @@ import SwiftUI
 import OffbeatCore
 
 enum OffbeatAppStorageKey {
-    static let showMenuBarRecovery = "offbeat.showMenuBarRecovery"
     static let globalHotkeyEnabled = "offbeat.globalHotkeyEnabled"
 }
 
@@ -196,7 +195,7 @@ final class StatusBarController: NSObject {
         item.autosaveName = "dev.getoffbeat.Offbeat.statusItem"
         item.isVisible = true
         if let button = item.button {
-            button.imagePosition = .imageLeading
+            button.imagePosition = .imageOnly
             button.image = templateIcon
             button.target = self
             button.action = #selector(togglePopover(_:))
@@ -269,9 +268,12 @@ final class StatusBarController: NSObject {
                     popover.contentSize = NSSize(width: max(312, fit.width), height: fit.height)
                 }
             }
-            NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            if let window = popover.contentViewController?.view.window {
+                // Join the revealed fullscreen menu bar instead of pulling Offbeat to its own Space.
+                window.collectionBehavior.formUnion([.fullScreenAuxiliary, .moveToActiveSpace])
+                window.makeKey()
+            }
         }
     }
 
@@ -293,12 +295,6 @@ final class StatusBarController: NSObject {
     private func updateButton() {
         guard let button = statusItem?.button, let store else { return }
         statusItem?.isVisible = true
-        let showRecovery: Bool
-        if UserDefaults.standard.object(forKey: OffbeatAppStorageKey.showMenuBarRecovery) == nil {
-            showRecovery = true
-        } else {
-            showRecovery = UserDefaults.standard.bool(forKey: OffbeatAppStorageKey.showMenuBarRecovery)
-        }
 
         let isBusy = store.isSyncing || store.isLoading
         if isBusy {
@@ -312,19 +308,14 @@ final class StatusBarController: NSObject {
             button.image = templateIcon
         }
 
-        if showRecovery, let recovery = store.latestDay?.recovery {
-            let pct = Int(recovery.rounded())
-            button.title = store.isSyncing ? " …" : " \(pct)%"
-            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat — \(pct)% recovery"
-            button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat, \(pct) percent recovery")
-        } else if isBusy {
-            button.title = " …"
-            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        if isBusy {
             button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat — loading"
             button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat, loading")
+        } else if let recovery = store.latestDay?.recovery {
+            let pct = Int(recovery.rounded())
+            button.toolTip = "Offbeat — \(pct)% recovery"
+            button.setAccessibilityLabel("Offbeat, \(pct) percent recovery")
         } else {
-            button.title = ""
             button.toolTip = "Offbeat"
             button.setAccessibilityLabel("Offbeat")
         }
