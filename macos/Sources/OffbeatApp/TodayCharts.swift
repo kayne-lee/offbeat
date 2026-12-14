@@ -9,7 +9,7 @@ struct HeartRateDayChart: View {
     let detail: DayDetailDocument?
     let isLoading: Bool
 
-    @State private var hoveredTimestamp: Date?
+    @State private var hoveredPointId: Int?
 
     private struct HRPoint: Identifiable {
         let id: Int
@@ -58,7 +58,7 @@ struct HeartRateDayChart: View {
         }
         .padding(.top, 20)
         .onChange(of: day.date) { _, _ in
-            hoveredTimestamp = nil
+            hoveredPointId = nil
         }
     }
 
@@ -67,7 +67,7 @@ struct HeartRateDayChart: View {
         let yDomain = bpmDomain(points: points)
         let sleepSpans = buildSleepSpans(points: points)
         let activitySpans = buildActivitySpans(activities: activities, within: xDomain)
-        let hovered = hoveredTimestamp.flatMap { nearestPoint(to: $0, in: points) }
+        let hovered = hoveredPointId.flatMap { id in points.first(where: { $0.id == id }) }
         let hoveredActivity = hovered.flatMap { pt in
             activitySpans.first(where: { pt.date >= $0.start && pt.date < $0.end })?.label
         }
@@ -146,24 +146,9 @@ struct HeartRateDayChart: View {
             }
         }
         .chartOverlay { proxy in
-            GeometryReader { geo in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        switch phase {
-                        case .active(let location):
-                            guard let plotAnchor = proxy.plotFrame else { return }
-                            let plotRect = geo[plotAnchor]
-                            let xPos = location.x - plotRect.origin.x
-                            guard xPos >= 0, xPos <= plotRect.width else {
-                                hoveredTimestamp = nil
-                                return
-                            }
-                            hoveredTimestamp = proxy.value(atX: xPos, as: Date.self)
-                        case .ended:
-                            hoveredTimestamp = nil
-                        }
-                    }
+            chartHoverOverlay(proxy: proxy) { date in
+                let snapped = date.flatMap { nearestPoint(to: $0, in: points)?.id }
+                if hoveredPointId != snapped { hoveredPointId = snapped }
             }
         }
         .frame(height: 210)
@@ -235,8 +220,13 @@ struct HeartRateDayChart: View {
     }
 
     private func bpmDomain(points: [HRPoint]) -> ClosedRange<Int> {
-        let minHr = points.map(\.hr).min() ?? 40
-        let maxHr = points.map(\.hr).max() ?? 160
+        var minHr = Int.max
+        var maxHr = Int.min
+        for pt in points {
+            if pt.hr < minHr { minHr = pt.hr }
+            if pt.hr > maxHr { maxHr = pt.hr }
+        }
+        guard minHr <= maxHr else { return 40...160 }
         let lo = max(30, Int(floor(Double(minHr - 6) / 10.0)) * 10)
         let hi = max(lo + 20, Int(ceil(Double(maxHr + 6) / 10.0)) * 10)
         return lo...hi
@@ -297,7 +287,7 @@ struct SleepStagesSection: View {
     let demoMode: Bool
     let isLoading: Bool
 
-    @State private var hoveredTimestamp: Date?
+    @State private var hoveredEpochT: Int?
 
     private enum StageKey: String, CaseIterable {
         case wake, rem, light, deep
@@ -403,7 +393,7 @@ struct SleepStagesSection: View {
             }
         }
         .onChange(of: day.date) { _, _ in
-            hoveredTimestamp = nil
+            hoveredEpochT = nil
         }
     }
 
@@ -440,7 +430,7 @@ struct SleepStagesSection: View {
         let lastEnd = (stages.epochs.last?.t ?? t0Unix) + epochS
         let t0 = Date(timeIntervalSince1970: TimeInterval(t0Unix))
         let t1 = Date(timeIntervalSince1970: TimeInterval(max(stages.sleepEnd ?? lastEnd, t0Unix + epochS)))
-        let hovered = hoveredTimestamp.flatMap { nearestEpoch(to: $0, in: stages.epochs) }
+        let hovered = hoveredEpochT.flatMap { t in stages.epochs.first(where: { $0.t == t }) }
 
         return Chart {
             ForEach(runs) { run in
@@ -499,24 +489,9 @@ struct SleepStagesSection: View {
             }
         }
         .chartOverlay { proxy in
-            GeometryReader { geo in
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onContinuousHover { phase in
-                        switch phase {
-                        case .active(let location):
-                            guard let plotAnchor = proxy.plotFrame else { return }
-                            let plotRect = geo[plotAnchor]
-                            let xPos = location.x - plotRect.origin.x
-                            guard xPos >= 0, xPos <= plotRect.width else {
-                                hoveredTimestamp = nil
-                                return
-                            }
-                            hoveredTimestamp = proxy.value(atX: xPos, as: Date.self)
-                        case .ended:
-                            hoveredTimestamp = nil
-                        }
-                    }
+            chartHoverOverlay(proxy: proxy) { date in
+                let snapped = date.flatMap { nearestEpoch(to: $0, in: stages.epochs)?.t }
+                if hoveredEpochT != snapped { hoveredEpochT = snapped }
             }
         }
         .frame(height: 132)
@@ -630,6 +605,28 @@ struct SleepStagesSection: View {
 }
 
 // MARK: - Shared Chart Helpers
+
+private func chartHoverOverlay(proxy: ChartProxy, onHover: @escaping (Date?) -> Void) -> some View {
+    GeometryReader { geo in
+        Color.clear
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    guard let plotAnchor = proxy.plotFrame else { return }
+                    let plotRect = geo[plotAnchor]
+                    let xPos = location.x - plotRect.origin.x
+                    guard xPos >= 0, xPos <= plotRect.width else {
+                        onHover(nil)
+                        return
+                    }
+                    onHover(proxy.value(atX: xPos, as: Date.self))
+                case .ended:
+                    onHover(nil)
+                }
+            }
+    }
+}
 
 private func chartTooltip(_ text: String) -> some View {
     Text(text)

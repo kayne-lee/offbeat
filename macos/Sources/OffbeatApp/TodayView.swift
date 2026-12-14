@@ -7,6 +7,7 @@ struct TodayView: View {
 
     @State private var loadingDetailDate: String?
     @State private var busyWorkoutId: String?
+    @State private var uploadingStravaId: String?
     @State private var dismissedWorkout: DismissedWorkout?
     @State private var undoBusy = false
     @State private var stravaError: String?
@@ -36,6 +37,7 @@ struct TodayView: View {
                 todayPanel(day)
                     .task(id: DayLoadKey(date: day.date, demoMode: store.demoMode, refreshedAt: store.lastRefreshed)) {
                         stravaError = nil
+                        dismissedWorkout = nil
                         loadingDetailDate = day.date
                         _ = await store.fetchDayDetail(date: day.date)
                         if loadingDetailDate == day.date {
@@ -137,7 +139,7 @@ struct TodayView: View {
         let normal = store.normalsByDate[day.date]
         let detail = store.dayDetails[day.date]
         let isDetailLoading = loadingDetailDate == day.date
-        let workouts = detail?.activities ?? store.workouts(for: day.date)
+        let workouts = (detail?.activities).flatMap { ($0.isEmpty && day.source == "whoop") ? nil : $0 } ?? store.workouts(for: day.date)
         let sportCatalog = (detail?.sportCatalog.isEmpty == false ? detail?.sportCatalog : store.life?.sportCatalog) ?? []
 
         return OffbeatPanel(
@@ -556,11 +558,11 @@ struct TodayView: View {
 
     private func workoutCard(_ w: WorkoutSummary, sportCatalog: [String], activeDate: String) -> some View {
         let isStrap = w.source != "whoop"
-        let isBusy = busyWorkoutId == w.id
+        let isUploadingStrava = uploadingStravaId == w.id
         let isConfirmed = w.feedbackStatus == "confirmed"
         let alts = (w.candidates ?? []).filter { $0.sport != w.label }.prefix(2)
         let stravaConnected = store.stravaStatus?.connected == true
-        let controlsDisabled = store.demoMode || isBusy
+        let controlsDisabled = store.demoMode || busyWorkoutId != nil || uploadingStravaId != nil
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
@@ -646,7 +648,7 @@ struct TodayView: View {
                             OffbeatMonoBadge(text: "Sent to Strava")
                         }
                     } else if w.source == "strap" && stravaConnected {
-                        workoutPill(isBusy ? "Sending…" : "Send to Strava", primary: false, disabled: controlsDisabled) {
+                        workoutPill(isUploadingStrava ? "Sending…" : "Send to Strava", primary: false, disabled: controlsDisabled) {
                             Task { await performStravaUpload(w, date: activeDate) }
                         }
                         .help(store.demoMode ? "Disabled in Demo Mode" : "Upload workout to Strava as TCX")
@@ -735,9 +737,9 @@ struct TodayView: View {
 
     @MainActor
     private func performConfirm(_ workout: WorkoutSummary, date: String) async {
-        guard !store.demoMode else { return }
+        guard !store.demoMode, busyWorkoutId == nil, uploadingStravaId == nil else { return }
         busyWorkoutId = workout.id
-        defer { busyWorkoutId = nil }
+        defer { if busyWorkoutId == workout.id { busyWorkoutId = nil } }
         if await store.confirmWorkout(id: workout.id) {
             dismissedWorkout = nil
             _ = await store.fetchDayDetail(date: date, force: true)
@@ -746,9 +748,9 @@ struct TodayView: View {
 
     @MainActor
     private func performRelabel(_ workout: WorkoutSummary, label: String, date: String) async {
-        guard !store.demoMode else { return }
+        guard !store.demoMode, busyWorkoutId == nil, uploadingStravaId == nil else { return }
         busyWorkoutId = workout.id
-        defer { busyWorkoutId = nil }
+        defer { if busyWorkoutId == workout.id { busyWorkoutId = nil } }
         if await store.relabelWorkout(id: workout.id, label: label) {
             dismissedWorkout = nil
             _ = await store.fetchDayDetail(date: date, force: true)
@@ -757,9 +759,9 @@ struct TodayView: View {
 
     @MainActor
     private func performDismiss(_ workout: WorkoutSummary, date: String) async {
-        guard !store.demoMode else { return }
+        guard !store.demoMode, busyWorkoutId == nil, uploadingStravaId == nil else { return }
         busyWorkoutId = workout.id
-        defer { busyWorkoutId = nil }
+        defer { if busyWorkoutId == workout.id { busyWorkoutId = nil } }
         if await store.dismissWorkout(id: workout.id) {
             dismissedWorkout = DismissedWorkout(id: workout.id, label: workout.label, start: workout.start, end: workout.end)
             _ = await store.fetchDayDetail(date: date, force: true)
@@ -779,10 +781,10 @@ struct TodayView: View {
 
     @MainActor
     private func performStravaUpload(_ workout: WorkoutSummary, date: String) async {
-        guard !store.demoMode else { return }
-        busyWorkoutId = workout.id
+        guard !store.demoMode, busyWorkoutId == nil, uploadingStravaId == nil else { return }
+        uploadingStravaId = workout.id
         stravaError = nil
-        defer { busyWorkoutId = nil }
+        defer { if uploadingStravaId == workout.id { uploadingStravaId = nil } }
         do {
             _ = try await store.cli.uploadToStrava(workoutId: workout.id)
             _ = await store.fetchDayDetail(date: date, force: true)

@@ -16,6 +16,11 @@ struct ShareCardSheet: View {
     @State private var feedbackMessage: String?
     @State private var errorMessage: String?
 
+    private struct RenderKey: Equatable {
+        let day: DayMetric
+        let stages: SleepStagesDetail?
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -88,7 +93,7 @@ struct ShareCardSheet: View {
         .padding(24)
         .frame(width: 768)
         .background(OffbeatTheme.bg)
-        .task(id: "\(day.date)|\(stages?.epochs.count ?? -1)") {
+        .task(id: RenderKey(day: day, stages: stages)) {
             renderCard()
         }
     }
@@ -97,6 +102,7 @@ struct ShareCardSheet: View {
     private func renderCard() {
         let renderer = ImageRenderer(content: ShareCardCanvas(day: day, stages: stages))
         renderer.scale = 2.0
+        renderer.isOpaque = true
         guard let cgImage = renderer.cgImage else {
             errorMessage = "Could not render share card."
             return
@@ -375,20 +381,20 @@ private struct ShareCardCanvas: View {
                         }
                     }
                 } else if let t = stageTotals {
-                    let sum = max(1.0, t.deep + t.rem + t.light + t.wake)
-                    let segs: [(Color, Double)] = [
-                        (OffbeatTheme.stageDeep, t.deep),
-                        (OffbeatTheme.stageRem, t.rem),
-                        (OffbeatTheme.stageLight, t.light),
-                        (OffbeatTheme.stageWake, t.wake)
-                    ].filter { $0.1 > 0 }
-
-                    GeometryReader { geo in
-                        HStack(spacing: 0) {
-                            ForEach(Array(segs.enumerated()), id: \.offset) { _, seg in
-                                Rectangle()
-                                    .fill(seg.0)
-                                    .frame(width: geo.size.width * (seg.1 / sum))
+                    Canvas { ctx, size in
+                        let sum = max(1.0, t.deep + t.rem + t.light + t.wake)
+                        let segs: [(Color, Double)] = [
+                            (OffbeatTheme.stageDeep, t.deep),
+                            (OffbeatTheme.stageRem, t.rem),
+                            (OffbeatTheme.stageLight, t.light),
+                            (OffbeatTheme.stageWake, t.wake)
+                        ].filter { $0.1 > 0 }
+                        var x: CGFloat = 0
+                        for (color, mins) in segs {
+                            let w = size.width * (mins / sum)
+                            if w > 0.5 {
+                                ctx.fill(Path(CGRect(x: x, y: 0, width: w, height: size.height)), with: .color(color))
+                                x += w
                             }
                         }
                     }
