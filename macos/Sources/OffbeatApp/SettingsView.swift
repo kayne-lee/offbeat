@@ -8,7 +8,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("Appearance & Menu Bar") {
+            Section("Appearance") {
                 Picker("Theme", selection: $store.themePreference) {
                     ForEach(ThemePreference.allCases) { pref in
                         Text(pref.label).tag(pref)

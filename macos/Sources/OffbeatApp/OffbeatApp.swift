@@ -182,7 +182,6 @@ final class AppWindowController {
 final class StatusBarController: NSObject {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
-    private var defaultsObserver: NSObjectProtocol?
     private weak var store: AppStore?
     private let templateIcon: NSImage = OffbeatMark.makeMenuBarTemplateImage()
     private var isStopped = false
@@ -213,26 +212,12 @@ final class StatusBarController: NSObject {
         popover.behavior = .transient
         popover.animates = true
 
-        defaultsObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.updateButton()
-            }
-        }
-
         observeStore()
     }
 
     func remove() {
         isStopped = true
         closePopover()
-        if let defaultsObserver {
-            NotificationCenter.default.removeObserver(defaultsObserver)
-            self.defaultsObserver = nil
-        }
         if let statusItem {
             NSStatusBar.system.removeStatusItem(statusItem)
             self.statusItem = nil
@@ -271,7 +256,7 @@ final class StatusBarController: NSObject {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if let window = popover.contentViewController?.view.window {
                 // Join the revealed fullscreen menu bar instead of pulling Offbeat to its own Space.
-                window.collectionBehavior.formUnion([.fullScreenAuxiliary, .moveToActiveSpace])
+                window.collectionBehavior.formUnion(.fullScreenAuxiliary)
                 window.makeKey()
             }
         }
