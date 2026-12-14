@@ -4,7 +4,7 @@ import OffbeatCore
 
 struct TrendsView: View {
     @Bindable var store: AppStore
-    @State private var range: RangeOption = .d30
+    @SceneStorage("offbeat.trends.rangeDays") private var rangeDays: Int = 30
 
     private enum RangeOption: Int, CaseIterable, Identifiable {
         case d7 = 7
@@ -20,6 +20,22 @@ struct TrendsView: View {
                 : "The last \(rawValue) days against your average for the same stretch."
         }
         var rangeDescription: String { self == .y1 ? "1 year" : "\(rawValue) days" }
+    }
+
+    private var range: RangeOption {
+        RangeOption(rawValue: rangeDays) ?? .d30
+    }
+
+    private var rangeBinding: Binding<RangeOption> {
+        Binding(
+            get: { range },
+            set: { next in
+                rangeDays = next.rawValue
+                if let mapped = TrendRange(rawValue: next.rawValue) {
+                    store.trendRange = mapped
+                }
+            }
+        )
     }
 
     var body: some View {
@@ -47,9 +63,10 @@ struct TrendsView: View {
 
                 OffbeatSegmentedBar(
                     options: RangeOption.allCases,
-                    selection: $range,
+                    selection: rangeBinding,
                     label: { $0.label }
                 )
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("Trend range")
             }
 
@@ -105,16 +122,6 @@ struct TrendsView: View {
                 }
 
                 SleepTimingChart(days: slice, onPick: { store.openDay($0) })
-            }
-        }
-        .onAppear {
-            if let synced = RangeOption(rawValue: store.trendRange.rawValue), range != .y1 {
-                range = synced
-            }
-        }
-        .onChange(of: range) { _, next in
-            if let mapped = TrendRange(rawValue: next.rawValue) {
-                store.trendRange = mapped
             }
         }
     }
@@ -262,11 +269,15 @@ private struct TrendChartPanel: View {
             }
             .padding(22)
         }
+        .onChange(of: points) { _, _ in
+            hovered = nil
+        }
     }
 
     @ViewBuilder
     private func chartBody(avg: Double?) -> some View {
-        let baseChart = Chart {
+        let domain = yDomain
+        Chart {
             switch style {
             case .recoveryBars:
                 ForEach(points) { pt in
@@ -313,7 +324,8 @@ private struct TrendChartPanel: View {
                 ForEach(points) { pt in
                     AreaMark(
                         x: .value("Date", pt.date),
-                        y: .value(title, pt.value)
+                        yStart: .value("Baseline", domain.lowerBound),
+                        yEnd: .value(title, pt.value)
                     )
                     .foregroundStyle(
                         LinearGradient(
@@ -332,7 +344,13 @@ private struct TrendChartPanel: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(interp)
 
-                    if pt.isWhoop && points.count <= 120 {
+                    if points.count == 1 {
+                        PointMark(
+                            x: .value("Date", pt.date),
+                            y: .value(title, pt.value)
+                        )
+                        .foregroundStyle(tint)
+                    } else if pt.isWhoop && points.count <= 120 {
                         PointMark(
                             x: .value("Date", pt.date),
                             y: .value(title, pt.value)
@@ -377,47 +395,19 @@ private struct TrendChartPanel: View {
                 }
             }
         }
-        .chartYScale(domain: yDomain)
+        .chartYScale(domain: domain)
         .modifier(CalmChartAxes(ySuffix: isSleep ? "h" : nil))
         .chartOverlay { proxy in
-            GeometryReader { geo in
-                if let anchor = proxy.plotFrame {
-                    let plotArea = geo[anchor]
-                    ZStack(alignment: .topLeading) {
-                        Rectangle()
-                            .fill(.clear)
-                            .contentShape(Rectangle())
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let loc):
-                                    hovered = nearestPoint(at: loc, in: plotArea, proxy: proxy)
-                                case .ended:
-                                    hovered = nil
-                                }
-                            }
-                            .gesture(
-                                SpatialTapGesture().onEnded { value in
-                                    if let picked = nearestPoint(at: value.location, in: plotArea, proxy: proxy) ?? hovered {
-                                        hovered = nil
-                                        onPick(picked.id)
-                                    }
-                                }
-                            )
-
-                        if let hovered, let rawX = tooltipX(for: hovered, proxy: proxy) {
-                            let xPos = plotArea.width > 180
-                                ? min(max(plotArea.minX + rawX, plotArea.minX + 90), plotArea.maxX - 90)
-                                : plotArea.midX
-                            ChartTooltipPill(text: tooltipText(for: hovered))
-                                .position(x: xPos, y: max(14, plotArea.minY + 14))
-                                .allowsHitTesting(false)
-                        }
-                    }
-                }
-            }
+            ChartInteractiveOverlay(
+                proxy: proxy,
+                items: points,
+                hovered: $hovered,
+                itemDate: \.date,
+                isDayUnit: style.isBar,
+                label: tooltipText(for:),
+                onPick: { onPick($0.id) }
+            )
         }
-
-        baseChart
     }
 
     private var isSleep: Bool {
@@ -497,28 +487,6 @@ private struct TrendChartPanel: View {
         return base * dim
     }
 
-    private func nearestPoint(at location: CGPoint, in plotArea: CGRect, proxy: ChartProxy) -> TrendPoint? {
-        guard location.x >= plotArea.minX, location.x <= plotArea.maxX,
-              location.y >= plotArea.minY, location.y <= plotArea.maxY else {
-            return nil
-        }
-        let plotX = location.x - plotArea.origin.x
-        guard let targetDate = proxy.value(atX: plotX, as: Date.self) else { return nil }
-        // Day-unit bars span [00:00, 24:00); compare against noon so pointer inside a bar always hits that day.
-        let centerOffset: TimeInterval = style.isBar ? 43_200 : 0
-        return points.min {
-            abs($0.date.addingTimeInterval(centerOffset).timeIntervalSince(targetDate))
-                < abs($1.date.addingTimeInterval(centerOffset).timeIntervalSince(targetDate))
-        }
-    }
-
-    private func tooltipX(for pt: TrendPoint, proxy: ChartProxy) -> CGFloat? {
-        if style.isBar {
-            return proxy.position(forX: pt.date.addingTimeInterval(43_200)) ?? proxy.position(forX: pt.date)
-        }
-        return proxy.position(forX: pt.date)
-    }
-
     private func tooltipText(for pt: TrendPoint) -> String {
         let base = "\(Formatters.shortDate(pt.id)) · \(style.formatWithUnit(pt.value))"
         let needPart: String
@@ -571,12 +539,8 @@ private struct CalmChartAxes: ViewModifier {
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [2, 3]))
                         .foregroundStyle(OffbeatTheme.border)
                     AxisValueLabel {
-                        if let ySuffix, let n = value.as(Double.self) {
-                            Text("\(Int(n.rounded()))\(ySuffix)")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(OffbeatTheme.muted)
-                        } else if let n = value.as(Double.self) {
-                            Text(Formatters.number(n, decimals: n.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 1))
+                        if let n = value.as(Double.self) {
+                            Text(Formatters.number(n, decimals: n.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 1, suffix: ySuffix ?? ""))
                                 .font(.system(size: 10.5, design: .monospaced))
                                 .foregroundStyle(OffbeatTheme.muted)
                         }

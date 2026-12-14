@@ -110,42 +110,15 @@ struct SleepTimingChart: View {
                         }
                     }
                     .chartOverlay { proxy in
-                        GeometryReader { geo in
-                            if let anchor = proxy.plotFrame {
-                                let plotArea = geo[anchor]
-                                ZStack(alignment: .topLeading) {
-                                    Rectangle()
-                                        .fill(.clear)
-                                        .contentShape(Rectangle())
-                                        .onContinuousHover { phase in
-                                            switch phase {
-                                            case .active(let loc):
-                                                hovered = nearestNight(at: loc, in: plotArea, proxy: proxy, nights: nights)
-                                            case .ended:
-                                                hovered = nil
-                                            }
-                                        }
-                                        .gesture(
-                                            SpatialTapGesture().onEnded { value in
-                                                if let picked = nearestNight(at: value.location, in: plotArea, proxy: proxy, nights: nights) ?? hovered {
-                                                    hovered = nil
-                                                    onPick(picked.id)
-                                                }
-                                            }
-                                        )
-
-                                    if let hovered, let rawX = proxy.position(forX: hovered.date.addingTimeInterval(43_200)) ?? proxy.position(forX: hovered.date) {
-                                        let label = "\(Formatters.shortDate(hovered.id)) · \(hovered.sleepStart)–\(hovered.sleepEnd)\(hovered.isWhoop ? " · WHOOP" : "")"
-                                        let xPos = plotArea.width > 180
-                                            ? min(max(plotArea.minX + rawX, plotArea.minX + 90), plotArea.maxX - 90)
-                                            : plotArea.midX
-                                        ChartTooltipPill(text: label)
-                                            .position(x: xPos, y: max(14, plotArea.minY + 14))
-                                            .allowsHitTesting(false)
-                                    }
-                                }
-                            }
-                        }
+                        ChartInteractiveOverlay(
+                            proxy: proxy,
+                            items: nights,
+                            hovered: $hovered,
+                            itemDate: \.date,
+                            isDayUnit: true,
+                            label: { "\(Formatters.shortDate($0.id)) · \($0.sleepStart)–\($0.sleepEnd)\($0.isWhoop ? " · WHOOP" : "")" },
+                            onPick: { onPick($0.id) }
+                        )
                     }
                     .frame(height: 185)
                     .accessibilityElement(children: .ignore)
@@ -153,6 +126,9 @@ struct SleepTimingChart: View {
                 }
             }
             .padding(22)
+        }
+        .onChange(of: days) { _, _ in
+            hovered = nil
         }
     }
 
@@ -216,24 +192,6 @@ struct SleepTimingChart: View {
         return (lo, max(lo + 60.0, hi))
     }
 
-    private func nearestNight(
-        at location: CGPoint,
-        in plotArea: CGRect,
-        proxy: ChartProxy,
-        nights: [NightBar]
-    ) -> NightBar? {
-        guard location.x >= plotArea.minX, location.x <= plotArea.maxX,
-              location.y >= plotArea.minY, location.y <= plotArea.maxY else {
-            return nil
-        }
-        let plotX = location.x - plotArea.origin.x
-        guard let date = proxy.value(atX: plotX, as: Date.self) else { return nil }
-        return nights.min {
-            abs($0.date.addingTimeInterval(43_200).timeIntervalSince(date))
-                < abs($1.date.addingTimeInterval(43_200).timeIntervalSince(date))
-        }
-    }
-
     private func accessibilitySummary(bed: Spread?, wake: Spread?, count: Int) -> String {
         guard let bed, let wake else {
             return "Sleep timing over \(days.count) days, \(count) recorded nights."
@@ -282,6 +240,79 @@ struct SleepTimingChart: View {
             m += step
         }
         return ticks
+    }
+}
+
+struct ChartInteractiveOverlay<Item: Identifiable>: View {
+    let proxy: ChartProxy
+    let items: [Item]
+    @Binding var hovered: Item?
+    let itemDate: (Item) -> Date
+    let isDayUnit: Bool
+    let label: (Item) -> String
+    let onPick: (Item) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            if let anchor = proxy.plotFrame {
+                let plotArea = geo[anchor]
+                ZStack(alignment: .topLeading) {
+                    Rectangle()
+                        .fill(.clear)
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let loc):
+                                hovered = nearestItem(at: loc, in: plotArea)
+                            case .ended:
+                                hovered = nil
+                            }
+                        }
+                        .gesture(
+                            SpatialTapGesture().onEnded { value in
+                                if let picked = nearestItem(at: value.location, in: plotArea) ?? hovered {
+                                    hovered = nil
+                                    onPick(picked)
+                                }
+                            }
+                        )
+
+                    if let hovered, let rawX = tooltipX(for: hovered) {
+                        let text = label(hovered)
+                        let halfW = CGFloat(text.count) * 3.7 + 14
+                        let xPos = plotArea.width > halfW * 2
+                            ? min(max(plotArea.minX + rawX, plotArea.minX + halfW), plotArea.maxX - halfW)
+                            : plotArea.midX
+                        ChartTooltipPill(text: text)
+                            .position(x: xPos, y: max(14, plotArea.minY + 14))
+                            .allowsHitTesting(false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func nearestItem(at location: CGPoint, in plotArea: CGRect) -> Item? {
+        guard location.x >= plotArea.minX, location.x <= plotArea.maxX,
+              location.y >= plotArea.minY, location.y <= plotArea.maxY else {
+            return nil
+        }
+        let plotX = location.x - plotArea.origin.x
+        guard let targetDate = proxy.value(atX: plotX, as: Date.self) else { return nil }
+        // Day-unit bars span [00:00, 24:00); compare against noon so any pointer inside a bar hits that day.
+        let centerOffset: TimeInterval = isDayUnit ? 43_200 : 0
+        return items.min {
+            abs(itemDate($0).addingTimeInterval(centerOffset).timeIntervalSince(targetDate))
+                < abs(itemDate($1).addingTimeInterval(centerOffset).timeIntervalSince(targetDate))
+        }
+    }
+
+    private func tooltipX(for item: Item) -> CGFloat? {
+        let d = itemDate(item)
+        if isDayUnit {
+            return proxy.position(forX: d.addingTimeInterval(43_200)) ?? proxy.position(forX: d)
+        }
+        return proxy.position(forX: d)
     }
 }
 
