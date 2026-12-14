@@ -82,13 +82,7 @@ struct MenuBarView: View {
             VStack(alignment: .leading, spacing: 8) {
                 let day = store.latestDay
 
-                if let day {
-                    recoveryBlock(day)
-                } else {
-                    Text("No data yet")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
+                recoveryBlock(day)
 
                 HStack(spacing: 12) {
                     stat("Sleep", Formatters.hoursMinutes(day?.asleepH))
@@ -100,35 +94,34 @@ struct MenuBarView: View {
         }
     }
 
-    private func recoveryBlock(_ day: DayMetric) -> some View {
+    private func recoveryBlock(_ day: DayMetric?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Recovery")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
-                Text(Formatters.shortDate(day.date))
+                Text(day.map { Formatters.shortDate($0.date) } ?? "No data yet")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            if let recovery = day.recovery {
-                Text(Formatters.number(recovery, suffix: "%"))
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
+            Text(Formatters.number(day?.recovery, suffix: "%"))
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
 
+            if let recovery = day?.recovery {
                 ProgressView(value: recovery, total: 100)
                     .tint(OffbeatTheme.recoveryColor(recovery))
                     .accessibilityHidden(true)
             } else {
-                Text("No recovery score")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                ProgressView(value: 0, total: 100)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Recovery, \(Formatters.shortDate(day.date))")
-        .accessibilityValue(day.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
+        .accessibilityLabel(day.map { "Recovery, \(Formatters.shortDate($0.date))" } ?? "Recovery")
+        .accessibilityValue(day?.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
