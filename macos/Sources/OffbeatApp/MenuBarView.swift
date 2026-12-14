@@ -5,232 +5,232 @@ import OffbeatCore
 struct MenuBarView: View {
     @Bindable var store: AppStore
     var onDismiss: (() -> Void)? = nil
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Header
-            HStack(spacing: 8) {
-                OffbeatMark(size: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text("Offbeat")
-                            .font(.system(size: 14.5, weight: .medium))
-                            .tracking(-0.3)
-                            .foregroundStyle(OffbeatTheme.fg)
-                        if store.demoMode {
-                            Text("DEMO")
-                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(OffbeatTheme.accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(OffbeatTheme.accentSoft))
-                        }
-                    }
-                    Text(statusSubtitle)
-                        .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(OffbeatTheme.muted)
-                        .lineLimit(1)
-                }
-                Spacer()
-                if let battery = store.status?.strap?.batteryPct {
-                    let pct = Int(battery.rounded())
-                    HStack(spacing: 4) {
-                        Image(systemName: batterySymbol(for: battery))
-                            .font(.system(size: 11))
-                            .accessibilityHidden(true)
-                        Text("\(pct)%")
-                            .font(.system(size: 11.5, design: .monospaced))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(battery <= 20 ? OffbeatTheme.red : OffbeatTheme.muted)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(OffbeatTheme.surface2))
-                    .overlay(Capsule().strokeBorder(OffbeatTheme.hairline, lineWidth: 1))
-                    .help("Strap battery: \(pct)%")
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Strap battery \(pct) percent")
-                }
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            heroCard
 
-            // Single surface card with hairline-divided 2x2 metrics
-            let day = store.latestDay
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    metricCell(
-                        label: "Recovery",
-                        value: Formatters.number(day?.recovery, suffix: "%"),
-                        dot: day?.recovery != nil ? OffbeatTheme.recoveryColor(day?.recovery) : nil
-                    )
-                    Rectangle().fill(OffbeatTheme.border).frame(width: 1).accessibilityHidden(true)
-                    metricCell(
-                        label: "Sleep",
-                        value: Formatters.hoursMinutes(day?.asleepH)
-                    )
-                }
-                Rectangle().fill(OffbeatTheme.border).frame(height: 1).accessibilityHidden(true)
-                HStack(spacing: 0) {
-                    metricCell(
-                        label: "HRV",
-                        value: Formatters.number(day?.hrvMs, suffix: " ms")
-                    )
-                    Rectangle().fill(OffbeatTheme.border).frame(width: 1).accessibilityHidden(true)
-                    metricCell(
-                        label: "Strain",
-                        value: Formatters.number(day?.strain, decimals: 1)
-                    )
-                }
-            }
-            .background(OffbeatTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(OffbeatTheme.border, lineWidth: 1)
-            )
-
-            // Relative last sync + next auto-sync schedule
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                HStack(spacing: 6) {
-                    Text(lastSyncLabel(now: context.date))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let nextLabel = nextSyncLabel(now: context.date) {
-                        Text(nextLabel)
-                            .lineLimit(1)
-                    }
-                }
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(OffbeatTheme.muted)
-                .accessibilityElement(children: .combine)
+                statusLine(now: context.date)
             }
 
             if let error = store.lastError {
                 Text(error)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(OffbeatTheme.red)
+                    .font(.caption)
+                    .foregroundStyle(.red)
                     .lineLimit(2)
-            } else if let msg = store.lastSyncMessage {
-                Text(msg)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(OffbeatTheme.muted)
+                    .padding(.horizontal, 4)
+            } else if let message = store.lastSyncMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .padding(.horizontal, 4)
             }
 
-            // Primary pill actions
-            HStack(spacing: 8) {
-                Button {
-                    if store.demoMode {
-                        store.selectedSection = .strap
-                        onDismiss?()
-                        AppWindowController.shared.openMainWindow()
-                    } else {
-                        Task { await store.syncNow() }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        if !store.demoMode && store.isSyncing {
-                            ProgressView()
-                                .controlSize(.small)
-                                .colorScheme(colorScheme == .dark ? .light : .dark)
-                        } else {
-                            Circle()
-                                .fill(syncDotColor)
-                                .frame(width: 6, height: 6)
-                                .accessibilityHidden(true)
-                        }
-                        Text(syncLabel)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OffbeatPillButtonStyle(variant: .dark, compact: true))
-                .disabled(!store.demoMode && store.isSyncing)
-                .accessibilityLabel(syncAccessibilityLabel)
-                .help(store.demoMode ? "Inspect strap & local data settings" : "Sync WHOOP strap now")
-
-                Button {
-                    onDismiss?()
-                    AppWindowController.shared.openMainWindow()
-                } label: {
-                    Text("Open")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OffbeatPillButtonStyle(variant: .ghost, compact: true))
-                .accessibilityLabel("Open Offbeat dashboard")
-            }
-
-            Rectangle()
-                .fill(OffbeatTheme.hairline)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-
-            // Footer
-            HStack(spacing: 12) {
-                Toggle("Launch at Login", isOn: Binding(
-                    get: { store.launchAtLoginEnabled },
-                    set: { store.setLaunchAtLogin($0) }
-                ))
-                .toggleStyle(.checkbox)
-                .font(.system(size: 11.5))
-                .foregroundStyle(OffbeatTheme.body)
-
-                Spacer()
-
-                Button("Settings…") {
-                    onDismiss?()
-                    AppWindowController.shared.openSettingsWindow()
-                }
-                .buttonStyle(.plain)
-                .offbeatFocusRing(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(OffbeatTheme.muted)
-
-                Button("Quit") {
-                    NSApp.terminate(nil)
-                }
-                .buttonStyle(.plain)
-                .offbeatFocusRing(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(OffbeatTheme.muted)
-            }
+            footer
         }
-        .padding(14)
-        .frame(width: 312)
-        .background(OffbeatTheme.bg)
+        .padding(12)
+        .frame(width: 340)
     }
 
-    private func metricCell(label: String, value: String, dot: Color? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                if let dot {
-                    Circle()
-                        .fill(dot)
-                        .frame(width: 6.5, height: 6.5)
-                        .accessibilityHidden(true)
-                }
-                Text(label)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(OffbeatTheme.muted)
+    // MARK: - Header
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Text("Offbeat")
+                .font(.headline)
+
+            if store.demoMode {
+                Text("DEMO")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
             }
-            Text(value)
-                .font(.system(size: 20, weight: .regular))
-                .tracking(-0.5)
+
+            Spacer(minLength: 8)
+
+            if let battery = store.status?.strap?.batteryPct {
+                let pct = Int(battery.rounded())
+                HStack(spacing: 3) {
+                    Image(systemName: batterySymbol(for: battery))
+                        .accessibilityHidden(true)
+                    Text("\(pct)%")
+                        .monospacedDigit()
+                }
+                .font(.caption)
+                .foregroundStyle(pct <= 20 ? Color.red : Color.secondary)
+                .help("Strap battery: \(pct)%")
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Strap battery \(pct) percent")
+            } else if let refreshed = store.lastRefreshed {
+                Text("Updated \(refreshed, format: .relative(presentation: .named))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: - Hero
+
+    private var heroCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 8) {
+                let day = store.latestDay
+
+                recoveryBlock(day)
+
+                HStack(spacing: 12) {
+                    stat("Sleep", Formatters.hoursMinutes(day?.asleepH))
+                    stat("HRV", Formatters.number(day?.hrvMs, suffix: " ms"))
+                    stat("Strain", Formatters.number(day?.strain, decimals: 1))
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private func recoveryBlock(_ day: DayMetric?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Recovery")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(day.map { Formatters.shortDate($0.date) } ?? "No data yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(Formatters.number(day?.recovery, suffix: "%"))
+                .font(.title2.weight(.semibold))
                 .monospacedDigit()
-                .foregroundStyle(OffbeatTheme.fg)
+
+            if let recovery = day?.recovery {
+                ProgressView(value: recovery, total: 100)
+                    .tint(OffbeatTheme.recoveryColor(recovery))
+                    .accessibilityHidden(true)
+            } else {
+                ProgressView(value: 0, total: 100)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.map { "Recovery, \(Formatters.shortDate($0.date))" } ?? "Recovery")
+        .accessibilityValue(day?.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.callout)
+                .monospacedDigit()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
         .accessibilityElement(children: .combine)
     }
 
-    private var statusSubtitle: String {
-        if store.isSyncing { return "syncing strap…" }
-        if let date = store.latestDay?.date {
-            return Formatters.shortDate(date)
+    // MARK: - Status
+
+    private func statusLine(now: Date) -> some View {
+        HStack(spacing: 6) {
+            Text(lastSyncLabel(now: now))
+            Spacer(minLength: 4)
+            if let next = nextSyncLabel(now: now) {
+                Text(next)
+            }
         }
-        return "local & private"
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 4)
     }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button {
+                if store.demoMode {
+                    store.selectedSection = .strap
+                    onDismiss?()
+                    AppWindowController.shared.openMainWindow()
+                } else {
+                    Task { await store.syncNow() }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if !store.demoMode && store.isSyncing {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                    Text(syncLabel)
+                }
+            }
+            .disabled(!store.demoMode && store.isSyncing)
+            .accessibilityLabel(syncAccessibilityLabel)
+            .help(store.demoMode ? "Inspect strap & local data settings" : "Sync WHOOP strap now")
+
+            Button("Open") {
+                onDismiss?()
+                AppWindowController.shared.openMainWindow()
+            }
+            .accessibilityLabel("Open Offbeat dashboard")
+            .help("Open the Offbeat window")
+
+            Spacer(minLength: 8)
+
+            Button {
+                onDismiss?()
+                AppWindowController.shared.openSettingsWindow()
+            } label: {
+                Image(systemName: "gearshape")
+            }
+            .help("Settings")
+            .accessibilityLabel("Settings")
+
+            Button("Quit") {
+                NSApp.terminate(nil)
+            }
+            .keyboardShortcut("q")
+            .help("Quit Offbeat")
+            .accessibilityLabel("Quit Offbeat")
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: - Card
+
+    @ViewBuilder
+    private func card<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let padded = content()
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+        if #available(macOS 26.0, *) {
+            padded.glassEffect(.regular, in: .rect(cornerRadius: 16))
+        } else {
+            padded
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(.separator)
+                )
+        }
+    }
+
+    // MARK: - Labels
 
     private func lastSyncLabel(now: Date) -> String {
         guard let lastSync = store.status?.database?.lastSync, !lastSync.isEmpty else {
@@ -247,15 +247,6 @@ struct MenuBarView: View {
         let iso = ISO8601DateFormatter().string(from: next)
         let relative = Formatters.relativeISO(iso, now: now)
         return "Next: \(relative.lowercased())"
-    }
-
-    private var syncDotColor: Color {
-        if store.demoMode { return OffbeatTheme.muted }
-        if store.isSyncing { return OffbeatTheme.accent }
-        if store.lastError != nil { return OffbeatTheme.red }
-        if let unsynced = store.status?.strap?.unsyncedHours, unsynced >= 1 { return OffbeatTheme.yellow }
-        if store.status?.database?.lastSync != nil { return OffbeatTheme.green }
-        return OffbeatTheme.yellow
     }
 
     private var syncLabel: String {
