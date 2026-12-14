@@ -78,50 +78,54 @@ struct MenuBarView: View {
     // MARK: - Hero
 
     private var heroCard: some View {
-        card {
-            VStack(alignment: .leading, spacing: 8) {
-                let day = store.latestDay
+        let day = store.latestDay
+        let sleepPerf = sleepPerformance(day)
 
-                recoveryBlock(day)
+        return card {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(day.map { Formatters.shortDate($0.date) } ?? "No data yet")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 8) {
+                    MetricRing(
+                        label: "Sleep",
+                        text: Formatters.number(sleepPerf, suffix: "%"),
+                        valueText: sleepPerf.map { "\(Int($0.rounded())) percent" } ?? "No data",
+                        fraction: sleepPerf.map { $0 / 100 },
+                        color: OffbeatTheme.stageRem
+                    )
+                    MetricRing(
+                        label: "Recovery",
+                        text: Formatters.number(day?.recovery, suffix: "%"),
+                        valueText: day?.recovery.map { "\(Int($0.rounded())) percent" } ?? "No data",
+                        fraction: day?.recovery.map { $0 / 100 },
+                        color: OffbeatTheme.recoveryColor(day?.recovery)
+                    )
+                    MetricRing(
+                        label: "Strain",
+                        text: Formatters.number(day?.strain, decimals: 1),
+                        valueText: day?.strain.map { String(format: "%.1f of 21", $0) } ?? "No data",
+                        fraction: day?.strain.map { $0 / 21 },
+                        color: OffbeatTheme.stageLight
+                    )
+                }
 
                 HStack(spacing: 12) {
-                    stat("Sleep", Formatters.hoursMinutes(day?.asleepH))
                     stat("HRV", Formatters.number(day?.hrvMs, suffix: " ms"))
-                    stat("Strain", Formatters.number(day?.strain, decimals: 1))
+                    stat("Resting HR", Formatters.number(day?.restingHr, suffix: " bpm"))
+                    stat("Sleep need", Formatters.hoursMinutes(day?.sleepNeedH))
                 }
                 .padding(.top, 2)
             }
         }
     }
 
-    private func recoveryBlock(_ day: DayMetric?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Recovery")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 8)
-                Text(day.map { Formatters.shortDate($0.date) } ?? "No data yet")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Text(Formatters.number(day?.recovery, suffix: "%"))
-                .font(.title2.weight(.semibold))
-                .monospacedDigit()
-
-            if let recovery = day?.recovery {
-                ProgressView(value: recovery, total: 100)
-                    .tint(OffbeatTheme.recoveryColor(recovery))
-                    .accessibilityHidden(true)
-            } else {
-                ProgressView(value: 0, total: 100)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(day.map { "Recovery, \(Formatters.shortDate($0.date))" } ?? "Recovery")
-        .accessibilityValue(day?.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
+    private func sleepPerformance(_ day: DayMetric?) -> Double? {
+        guard let day else { return nil }
+        if let perf = day.sleepPerf { return perf }
+        guard let asleep = day.asleepH, let need = day.sleepNeedH, need > 0 else { return nil }
+        return min(100, asleep / need * 100)
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -277,5 +281,42 @@ struct MenuBarView: View {
         case 13..<38: return "battery.25"
         default: return "battery.0"
         }
+    }
+}
+
+private struct MetricRing: View {
+    let label: String
+    let text: String
+    let valueText: String
+    let fraction: Double?
+    let color: Color
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(.quaternary, lineWidth: 6)
+
+                if let fraction {
+                    Circle()
+                        .trim(from: 0, to: min(max(fraction, 0), 1))
+                        .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+
+                Text(text)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .frame(width: 66, height: 66)
+
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText)
     }
 }
