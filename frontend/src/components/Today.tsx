@@ -23,19 +23,31 @@ function NormalArrow({ m, unit = "", digits = 1 }: { m?: NormalMetric; unit?: st
   );
 }
 
-function Stat({ label, value, sub, subTitle, dot, badge }: {
+function Ring({ label, value, max, text, sub, subTitle, color, badge }: {
   label: string;
-  value: ReactNode;
+  value: number | null | undefined;
+  max: number;
+  text: string;
   sub?: string;
   subTitle?: string;
-  dot?: Zone | null;
+  color: string;
   badge?: ReactNode;
 }) {
+  const fraction = isNum(value) ? Math.min(Math.max(value / max, 0), 1) : null;
   return (
-    <div className="stat">
-      <div className="label">{dot && <i className={`zone-dot zone-${dot}`} />}{label}{badge}</div>
-      <div className="value">{value}</div>
-      <div className="sub mono" title={subTitle}>{sub || " "}</div>
+    <div className="ring-stat">
+      <div className="ring" role="img" aria-label={`${label}: ${text}${sub ? `, ${sub}` : ""}`}>
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <circle className="ring-track" cx="50" cy="50" r="44" />
+          {fraction !== null && (
+            <circle className="ring-value" cx="50" cy="50" r="44" pathLength={1}
+              stroke={color} strokeDasharray={`${fraction} 1`} transform="rotate(-90 50 50)" />
+          )}
+        </svg>
+        <span className="ring-number">{text}</span>
+      </div>
+      <div className="label">{label}{badge}</div>
+      <div className="sub mono" title={subTitle}>{sub || " "}</div>
     </div>
   );
 }
@@ -81,6 +93,11 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
   const d: Partial<Day> = day ?? {};
   const z = zone(d.recovery);
   const sl = hm(d.asleep_h);
+  const sleepPerf = isNum(d.sleep_perf)
+    ? d.sleep_perf
+    : isNum(d.asleep_h) && isNum(d.sleep_need_h) && d.sleep_need_h > 0
+      ? Math.min(100, (d.asleep_h / d.sleep_need_h) * 100)
+      : null;
   const m = normal?.metrics ?? {};
   const rec = recoverySub(d, z, recoveryModel);
   const { activities, sportCatalog, refresh: refreshDay } = useDayMinutes(day?.date ?? null, reloadKey);
@@ -207,27 +224,32 @@ export function Today({ summary, day, normal, recoveryModel, onStep, reloadKey }
               <span>{normal.flags.map((f) => f.text).join(" ")} Observations against your 28-day normal, not a medical diagnosis.</span>
             </div>
           )}
-          <div className="stats-main">
-            <Stat label="Recovery" dot={z}
-              value={isNum(d.recovery) ? <>{d.recovery}<small>%</small></> : "-"}
-              sub={rec.text} subTitle={rec.title} />
-            <Stat label="Strain" value={fmtNum(d.strain, 1)} sub={avg(b.strain, "", 1)}
-              badge={<NormalArrow m={m.strain} digits={1} />} />
-            <Stat label="Sleep"
-              value={sl ? <>{sl[0]}<small>h</small> {String(sl[1]).padStart(2, "0")}<small>m</small></> : "-"}
-              sub={d.sleep_start ? `${d.sleep_start}-${d.sleep_end}${isNum(d.sleep_perf) ? ` · ${d.sleep_perf}% of need` : ""}` : ""}
+          <div className="score-rings">
+            <div className="score-rings-grid">
+            <Ring label="Sleep" value={sleepPerf} max={100}
+              text={isNum(sleepPerf) ? `${Math.round(sleepPerf)}%` : "-"}
+              sub={sl ? `${sl[0]}h ${String(sl[1]).padStart(2, "0")}m` : ""}
+              subTitle={d.sleep_start ? `${d.sleep_start}-${d.sleep_end}` : undefined}
+              color="var(--ring-sleep)"
               badge={<NormalArrow m={m.asleep_h} unit=" h" digits={1} />} />
-            <Stat label="HRV" value={isNum(d.hrv_ms) ? <>{fmtNum(d.hrv_ms)}<small>ms</small></> : "-"}
-              sub={avg(b.hrv_ms, " ms")}
-              badge={<NormalArrow m={m.hrv_ms} unit=" ms" digits={0} />} />
+            <Ring label="Recovery" value={d.recovery} max={100}
+              text={isNum(d.recovery) ? `${Math.round(d.recovery)}%` : "-"}
+              sub={rec.text} subTitle={rec.title}
+              color={z ? `var(--${z})` : "var(--muted)"} />
+            <Ring label="Strain" value={d.strain} max={21}
+              text={fmtNum(d.strain, 1)} sub={avg(b.strain, "", 1)}
+              color="var(--accent)"
+              badge={<NormalArrow m={m.strain} digits={1} />} />
+            </div>
           </div>
           <div className="stats-minor">
+            <Mini label="HRV" value={isNum(d.hrv_ms) ? fmtNum(d.hrv_ms) : "-"} unit="ms"
+              badge={<NormalArrow m={m.hrv_ms} unit=" ms" digits={0} />} />
             <Mini label="Resting HR" value={fmtNum(d.resting_hr)} unit="bpm"
               badge={<NormalArrow m={m.resting_hr} unit=" bpm" digits={1} />} />
             <Mini label="Sleep need" value={isNum(d.sleep_need_h) ? fmtH(d.sleep_need_h) : "-"} />
             <Mini label="Steps" value={d.source === "whoop" ? "-" : fmtNum(d.steps)}
               badge={d.source === "whoop" ? undefined : <NormalArrow m={m.steps} digits={0} />} />
-            <Mini label="Max HR" value={fmtNum(d.max_hr)} unit="bpm" />
             <Mini label="Skin temp" value={fmtNum(d.skin_temp_c, 1)} unit="°C"
               badge={<NormalArrow m={m.skin_temp_c} unit=" °C" digits={1} />} />
             <Mini label="SpO₂" value={fmtNum(d.spo2_pct)} unit="%"

@@ -219,14 +219,16 @@ export function App() {
                     <span className="skel skel-title" />
                   </div>
                   <div className="panel-body">
-                    <div className="stats-main">
-                      {[0, 1, 2, 3].map((k) => (
-                        <div key={k} className="stat">
-                          <div className="skel skel-line-sm" />
-                          <div className="skel skel-stat-val" />
-                          <div className="skel skel-line-md" />
-                        </div>
-                      ))}
+                    <div className="score-rings">
+                      <div className="score-rings-grid">
+                        {[0, 1, 2].map((k) => (
+                          <div key={k} className="ring-stat">
+                            <div className="skel skel-ring" />
+                            <div className="skel skel-line-sm" />
+                            <div className="skel skel-line-md" />
+                          </div>
+                        ))}
+                      </div>
                     </div>
                     <div className="stats-minor">
                       {[0, 1, 2, 3, 4, 5].map((k) => (
