@@ -483,7 +483,7 @@ struct SleepStagesSection: View {
             AxisMarks(position: .leading) {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75))
                     .foregroundStyle(OffbeatTheme.border)
-                AxisValueLabel()
+                AxisValueLabel(centered: true, anchor: .trailing)
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(OffbeatTheme.muted)
             }
@@ -495,6 +495,7 @@ struct SleepStagesSection: View {
             }
         }
         .frame(height: 132)
+        .padding(.leading, 36)
         .accessibilityLabel("Estimated sleep stages hypnogram on \(Formatters.longDate(day.date))")
     }
 
