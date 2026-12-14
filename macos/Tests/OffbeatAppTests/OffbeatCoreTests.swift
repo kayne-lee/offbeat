@@ -458,6 +458,23 @@ final class OffbeatCoreTests: XCTestCase {
         XCTAssertFalse(relaunched.isEphemeralDemoFallback)
     }
 
+    func testFetchReportFallsBackWhenOlderCLIRejectsWithNormals() async throws {
+        let mock = try makeMockCLI(script: """
+        for arg in "$@"; do
+          if [ "$arg" = "--with-normals" ]; then
+            echo "offbeat report: error: unrecognized arguments: --with-normals" >&2
+            exit 2
+          fi
+        done
+        echo '{"schema_version":1,"command":"report","ok":true,"error":null,"days":[{"date":"2026-04-01","recovery":80.0,"asleep_h":7.5,"hrv_ms":65.0,"source":"strap"}]}'
+        """)
+        let cli = OffbeatCLI(executableOverride: mock.path)
+        let doc = try await cli.fetchReport(days: 7, withNormals: true)
+        XCTAssertEqual(doc.days.count, 1)
+        XCTAssertEqual(doc.days.first?.recovery, 80.0)
+        XCTAssertNil(doc.normals)
+    }
+
     @MainActor
     func testZeroNightsEmptyDatabaseShowsEmptyState() {
         let suiteName = "dev.getoffbeat.tests.empty.\(UUID().uuidString)"
