@@ -152,28 +152,30 @@ struct OffbeatMark: View {
         }
     }
 
-    /// Renders an 18×18 template icon for the macOS menu bar (`MenuBarExtra`) matching the Offbeat ECG mark.
+    /// Renders an 18×18 template icon for the macOS menu bar: the bare Offbeat ECG pulse, no frame.
     @MainActor
     static func makeMenuBarTemplateImage() -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let img = NSImage(size: size, flipped: true) { rect in
-            let inset = rect.insetBy(dx: 1.25, dy: 1.25)
-            let box = NSBezierPath(roundedRect: inset, xRadius: 3.8, yRadius: 3.8)
-            box.lineWidth = 1.4
-            NSColor.black.setStroke()
-            box.stroke()
+            let lineWidth: CGFloat = 1.6
+            // Pulse bounds in the 24×24 source space, padded by half the stroke so nothing clips.
+            let bounds = CGRect(x: 4, y: 8, width: 16, height: 9).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
+            let scale = min((rect.width - 2) / bounds.width, (rect.height - 2) / bounds.height)
+            let origin = NSPoint(x: rect.midX - bounds.midX * scale, y: rect.midY - bounds.midY * scale)
 
-            let sx = inset.width / 24.0
-            let sy = inset.height / 24.0
+            func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+                NSPoint(x: origin.x + x * scale, y: origin.y + y * scale)
+            }
+
             let pulse = NSBezierPath()
-            pulse.move(to: NSPoint(x: inset.minX + 4 * sx, y: inset.minY + 13 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 7.5 * sx, y: inset.minY + 13 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 9.5 * sx, y: inset.minY + 8 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 12.5 * sx, y: inset.minY + 17 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 14.5 * sx, y: inset.minY + 11 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 16 * sx, y: inset.minY + 13 * sy))
-            pulse.line(to: NSPoint(x: inset.minX + 20 * sx, y: inset.minY + 13 * sy))
-            pulse.lineWidth = 1.55
+            pulse.move(to: point(4, 13))
+            pulse.line(to: point(7.5, 13))
+            pulse.line(to: point(9.5, 8))
+            pulse.line(to: point(12.5, 17))
+            pulse.line(to: point(14.5, 11))
+            pulse.line(to: point(16, 13))
+            pulse.line(to: point(20, 13))
+            pulse.lineWidth = lineWidth
             pulse.lineCapStyle = .round
             pulse.lineJoinStyle = .round
             NSColor.black.setStroke()
