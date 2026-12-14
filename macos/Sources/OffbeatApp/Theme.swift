@@ -117,6 +117,72 @@ struct OffbeatMark: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
+
+    /// Renders a 256×256 macOS Dock / App Switcher icon matching `AppIcon.icns` (used when running unbundled via `swift run`).
+    @MainActor
+    static func makeAppIconImage() -> NSImage {
+        let size = NSSize(width: 256, height: 256)
+        return NSImage(size: size, flipped: true) { rect in
+            let inset = rect.insetBy(dx: 24, dy: 24)
+            let radius = inset.width * 0.225
+            let bg = NSBezierPath(roundedRect: inset, xRadius: radius, yRadius: radius)
+            NSColor(srgbRed: 29 / 255.0, green: 29 / 255.0, blue: 31 / 255.0, alpha: 1).setFill()
+            bg.fill()
+
+            NSColor(white: 1, alpha: 0.14).setStroke()
+            bg.lineWidth = 2
+            bg.stroke()
+
+            let sx = inset.width / 24.0
+            let sy = inset.height / 24.0
+            let pulse = NSBezierPath()
+            pulse.move(to: NSPoint(x: inset.minX + 4 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 7.5 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 9.5 * sx, y: inset.minY + 8 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 12.5 * sx, y: inset.minY + 17 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 14.5 * sx, y: inset.minY + 11 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 16 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 20 * sx, y: inset.minY + 13 * sy))
+            pulse.lineWidth = max(4, inset.width * 0.085)
+            pulse.lineCapStyle = .round
+            pulse.lineJoinStyle = .round
+            NSColor.white.setStroke()
+            pulse.stroke()
+            return true
+        }
+    }
+
+    /// Renders an 18×18 template icon for the macOS menu bar (`MenuBarExtra`) matching the Offbeat ECG mark.
+    @MainActor
+    static func makeMenuBarTemplateImage() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let img = NSImage(size: size, flipped: true) { rect in
+            let inset = rect.insetBy(dx: 1.25, dy: 1.25)
+            let box = NSBezierPath(roundedRect: inset, xRadius: 3.8, yRadius: 3.8)
+            box.lineWidth = 1.4
+            NSColor.black.setStroke()
+            box.stroke()
+
+            let sx = inset.width / 24.0
+            let sy = inset.height / 24.0
+            let pulse = NSBezierPath()
+            pulse.move(to: NSPoint(x: inset.minX + 4 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 7.5 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 9.5 * sx, y: inset.minY + 8 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 12.5 * sx, y: inset.minY + 17 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 14.5 * sx, y: inset.minY + 11 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 16 * sx, y: inset.minY + 13 * sy))
+            pulse.line(to: NSPoint(x: inset.minX + 20 * sx, y: inset.minY + 13 * sy))
+            pulse.lineWidth = 1.55
+            pulse.lineCapStyle = .round
+            pulse.lineJoinStyle = .round
+            NSColor.black.setStroke()
+            pulse.stroke()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
 }
 
 private struct ECGPulseShape: Shape {

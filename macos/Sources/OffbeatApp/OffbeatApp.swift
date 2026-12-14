@@ -175,6 +175,14 @@ final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
     let uiState = AppUIState()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Ensure unbundled `swift run Offbeat` launches get a full macOS menu bar, Dock icon, and MenuBarExtra.
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.applicationIconImage = OffbeatMark.makeAppIconImage()
+            NSApp.activate(ignoringOtherApps: true)
+        } else if NSApp.applicationIconImage == nil {
+            NSApp.applicationIconImage = OffbeatMark.makeAppIconImage()
+        }
         AppWindowController.shared.installWindowObservers()
         Task { @MainActor in
             await store.start()
@@ -283,10 +291,15 @@ struct OffbeatApp: App {
 private struct MenuBarLabel: View {
     let store: AppStore
     @AppStorage(OffbeatAppStorageKey.showMenuBarRecovery) private var showMenuBarRecovery = true
+    private static let templateIcon: NSImage = OffbeatMark.makeMenuBarTemplateImage()
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: store.isSyncing ? "arrow.triangle.2.circlepath" : "waveform.path.ecg")
+            if store.isSyncing {
+                Image(systemName: "arrow.triangle.2.circlepath")
+            } else {
+                Image(nsImage: Self.templateIcon)
+            }
             if showMenuBarRecovery, let recovery = store.latestDay?.recovery {
                 Text("\(Int(recovery.rounded()))%")
                     .monospacedDigit()

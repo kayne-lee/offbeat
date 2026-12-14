@@ -676,6 +676,28 @@ public final class AppStore {
             lastSyncMessage = "\(state): \(result.newRecords) new records."
             lastError = nil
             lastErrorCode = nil
+
+            // Populate live strap telemetry (name, battery, firmware, unsynced) right after a successful sync
+            // so Strap & Data immediately reflects the connected strap instead of "Not checked / -".
+            if let onlineStatus = try? await cli.fetchStatus(offline: false) {
+                self.status = onlineStatus
+            } else if let strapName = result.strapName, self.status?.strap == nil {
+                let fallbackStrap = StrapStatus(
+                    name: strapName,
+                    batteryPct: nil,
+                    firmware: nil,
+                    unsyncedHours: result.complete ? 0 : nil,
+                    memoryDays: nil
+                )
+                self.status = StatusDocument(
+                    schemaVersion: self.status?.schemaVersion ?? 1,
+                    command: "status",
+                    ok: true,
+                    error: nil,
+                    strap: fallbackStrap,
+                    database: self.status?.database
+                )
+            }
             await refresh()
 
             if let newest = latestDay,

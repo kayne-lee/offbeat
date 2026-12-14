@@ -510,6 +510,43 @@ final class OffbeatCoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSyncNowPopulatesLiveStrapTelemetry() async throws {
+        let mock = try makeMockCLI(script: """
+        case "$1" in
+          sync)
+            echo '{"schema_version":1,"command":"sync","ok":true,"error":null,"strap_name":"WHOOP 5B00418585","complete":true,"chunks":1,"new_records":21,"seconds":3.2,"newest_record":"2026-12-13T21:55:00Z","skipped":null}'
+            ;;
+          status)
+            for arg in "$@"; do
+              if [ "$arg" = "--offline" ]; then
+                echo '{"schema_version":1,"command":"status","ok":true,"error":null,"strap":null,"database":{"path":"/tmp/test.db","exists":true,"size_bytes":4096,"last_sync":"2026-12-13T21:55:00Z"}}'
+                exit 0
+              fi
+            done
+            echo '{"schema_version":1,"command":"status","ok":true,"error":null,"strap":{"name":"WHOOP 5B00418585","battery_pct":81,"firmware":"50.44.1.0","unsynced_hours":0.0,"memory_days":22},"database":{"path":"/tmp/test.db","exists":true,"size_bytes":4096,"last_sync":"2026-12-13T21:55:00Z"}}'
+            ;;
+          report)
+            echo '{"schema_version":1,"command":"report","ok":true,"error":null,"days":[{"date":"2026-12-13","recovery":74.0,"asleep_h":7.2,"hrv_ms":64.0,"source":"strap"}]}'
+            ;;
+          life)
+            echo '{}'
+            ;;
+        esac
+        """)
+        let suiteName = "dev.getoffbeat.tests.synctelemetry.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        store.cliPathOverride = mock.path
+        await store.syncNow(maxMinutes: 5, background: false)
+        XCTAssertEqual(store.status?.strap?.name, "WHOOP 5B00418585")
+        XCTAssertEqual(store.status?.strap?.batteryPct, 81)
+        XCTAssertEqual(store.status?.strap?.firmware, "50.44.1.0")
+        XCTAssertEqual(store.status?.strap?.unsyncedHours, 0.0)
+    }
+
+    @MainActor
     func testNotifierSafeNoOpInTestBundle() {
         let notifier = OffbeatNotifier()
         XCTAssertFalse(notifier.isSupportedInProcess)
