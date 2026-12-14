@@ -200,7 +200,7 @@ struct TodayView: View {
                     bodyStrainBanner(normal.flags)
                 }
 
-                primaryStatsRow(day, normal: normal)
+                scoreRingsRow(day, normal: normal)
                 Rectangle().fill(OffbeatTheme.border).frame(height: 1)
 
                 secondaryStatsRow(day, normal: normal)
@@ -295,11 +295,10 @@ struct TodayView: View {
         .padding(.top, 16)
     }
 
-    // MARK: - 4-Column Primary Stat Row
+    // MARK: - Three-Ring Score Row
 
-    private func primaryStatsRow(_ day: DayMetric, normal: DayNormal?) -> some View {
+    private func scoreRingsRow(_ day: DayMetric, normal: DayNormal?) -> some View {
         let baseStrain = store.average(of: \.strain)
-        let baseHrv = store.average(of: \.hrvMs)
         let m = normal?.metrics ?? [:]
 
         let recoveryCaption: String = {
@@ -315,152 +314,56 @@ struct TodayView: View {
             return band.rawValue
         }()
 
+        let sleepPerf: Double? = {
+            if let perf = day.sleepPerf { return perf }
+            guard let asleep = day.asleepH, let need = day.sleepNeedH, need > 0 else { return nil }
+            return min(100, asleep / need * 100)
+        }()
+
         let sleepCaption: String = {
-            guard let start = day.sleepStart, let end = day.sleepEnd else { return " " }
-            if let perf = day.sleepPerf {
-                return "\(start)-\(end) · \(Int(perf.rounded()))% of need"
+            guard let asleep = day.asleepH else { return " " }
+            let duration = Formatters.hoursMinutes(asleep)
+            if let start = day.sleepStart, let end = day.sleepEnd {
+                return "\(duration) · \(start)-\(end)"
             }
-            return "\(start)-\(end)"
+            return duration
         }()
 
         return HStack(spacing: 0) {
-            primaryStat(
-                label: "Recovery",
-                dot: day.recovery != nil ? OffbeatTheme.recoveryColor(day.recovery) : nil,
-                normalEntry: nil,
-                normalUnit: "",
-                normalDigits: 0,
-                sub: recoveryCaption,
-                leading: false
-            ) {
-                if let rec = day.recovery {
-                    bigValue("\(Int(rec.rounded()))", unit: "%")
-                } else {
-                    bigValue("-", unit: nil)
-                }
-            }
-
-            primaryStat(
-                label: "Strain",
-                dot: nil,
-                normalEntry: m["strain"],
-                normalUnit: "",
-                normalDigits: 1,
-                sub: baseStrain.map { "avg \(Formatters.number($0, decimals: 1))" } ?? " ",
-                leading: true
-            ) {
-                bigValue(Formatters.number(day.strain, decimals: 1), unit: nil)
-            }
-
-            primaryStat(
+            MetricRing(
                 label: "Sleep",
-                dot: nil,
-                normalEntry: m["asleep_h"],
-                normalUnit: " h",
-                normalDigits: 1,
+                text: Formatters.number(sleepPerf, suffix: "%"),
+                valueText: sleepPerf.map { "\(Int($0.rounded())) percent" } ?? "No data",
+                fraction: sleepPerf.map { $0 / 100 },
+                color: OffbeatTheme.stageRem,
                 sub: sleepCaption,
-                leading: true
-            ) {
-                if let (h, mins) = Formatters.hoursMinutesParts(day.asleepH) {
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(h)")
-                            .font(.system(size: 40, weight: .regular))
-                            .tracking(-1.4)
-                            .monospacedDigit()
-                            .foregroundStyle(OffbeatTheme.fg)
-                        Text("h")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(OffbeatTheme.muted)
-                            .padding(.trailing, 4)
-                        Text(String(format: "%02d", mins))
-                            .font(.system(size: 40, weight: .regular))
-                            .tracking(-1.4)
-                            .monospacedDigit()
-                            .foregroundStyle(OffbeatTheme.fg)
-                        Text("m")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundStyle(OffbeatTheme.muted)
-                    }
-                } else {
-                    bigValue("-", unit: nil)
-                }
-            }
-
-            primaryStat(
-                label: "HRV",
-                dot: nil,
-                normalEntry: m["hrv_ms"],
-                normalUnit: " ms",
-                normalDigits: 0,
-                sub: baseHrv.map { "avg \(Formatters.number($0, suffix: " ms"))" } ?? " ",
-                leading: true
-            ) {
-                if let hrv = day.hrvMs {
-                    bigValue(Formatters.number(hrv), unit: "ms")
-                } else {
-                    bigValue("-", unit: nil)
-                }
-            }
+                subTitle: day.sleepStart.flatMap { start in day.sleepEnd.map { "\(start)-\($0)" } },
+                badge: AnyView(NormalDeviationArrow(entry: m["asleep_h"], unit: " h", digits: 1)),
+                size: 96
+            )
+            MetricRing(
+                label: "Recovery",
+                text: Formatters.number(day.recovery, suffix: "%"),
+                valueText: day.recovery.map { "\(Int($0.rounded())) percent, \(recoveryCaption)" } ?? "No data",
+                fraction: day.recovery.map { $0 / 100 },
+                color: OffbeatTheme.recoveryColor(day.recovery),
+                sub: recoveryCaption,
+                size: 96
+            )
+            MetricRing(
+                label: "Strain",
+                text: Formatters.number(day.strain, decimals: 1),
+                valueText: day.strain.map { String(format: "%.1f of 21", $0) } ?? "No data",
+                fraction: day.strain.map { $0 / 21 },
+                color: OffbeatTheme.stageLight,
+                sub: baseStrain.map { "avg \(Formatters.number($0, decimals: 1))" } ?? " ",
+                badge: AnyView(NormalDeviationArrow(entry: m["strain"], unit: "", digits: 1)),
+                size: 96
+            )
         }
-    }
-
-    private func primaryStat<Value: View>(
-        label: String,
-        dot: Color?,
-        normalEntry: NormalMetricEntry?,
-        normalUnit: String,
-        normalDigits: Int,
-        sub: String,
-        leading: Bool,
-        @ViewBuilder value: () -> Value
-    ) -> some View {
-        HStack(spacing: 0) {
-            if leading {
-                Rectangle()
-                    .fill(OffbeatTheme.border)
-                    .frame(width: 1)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    if let dot {
-                        Circle()
-                            .fill(dot)
-                            .frame(width: 8, height: 8)
-                            .accessibilityHidden(true)
-                    }
-                    Text(label)
-                        .font(.system(size: 14, weight: .regular))
-                        .foregroundStyle(OffbeatTheme.muted)
-                    NormalDeviationArrow(entry: normalEntry, unit: normalUnit, digits: normalDigits)
-                }
-
-                value()
-
-                Text(sub)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(OffbeatTheme.muted)
-                    .lineLimit(1)
-            }
-            .padding(.vertical, 22)
-            .padding(.leading, leading ? 22 : 0)
-            .padding(.trailing, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func bigValue(_ text: String, unit: String?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(text)
-                .font(.system(size: 40, weight: .regular))
-                .tracking(-1.4)
-                .monospacedDigit()
-                .foregroundStyle(OffbeatTheme.fg)
-            if let unit {
-                Text(unit)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(OffbeatTheme.muted)
-            }
-        }
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
     }
 
     // MARK: - 6-Column Secondary Stat Row
@@ -468,6 +371,14 @@ struct TodayView: View {
     private func secondaryStatsRow(_ day: DayMetric, normal: DayNormal?) -> some View {
         let m = normal?.metrics ?? [:]
         return HStack(spacing: 0) {
+            minorStat(
+                "HRV",
+                value: Formatters.number(day.hrvMs),
+                unit: day.hrvMs != nil ? "ms" : nil,
+                normalEntry: m["hrv_ms"],
+                normalUnit: " ms",
+                normalDigits: 0
+            )
             minorStat(
                 "Resting HR",
                 value: Formatters.number(day.restingHr),
@@ -488,11 +399,6 @@ struct TodayView: View {
                 normalEntry: day.source == "whoop" ? nil : m["steps"],
                 normalUnit: "",
                 normalDigits: 0
-            )
-            minorStat(
-                "Max HR",
-                value: day.maxHr.map { "\($0)" } ?? "-",
-                unit: day.maxHr != nil ? "bpm" : nil
             )
             minorStat(
                 "Skin temp",
