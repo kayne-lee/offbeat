@@ -67,14 +67,15 @@ struct LifeReportsSection: View {
                         .padding(.vertical, 5)
                         .background(Capsule().fill(active ? OffbeatTheme.surface : Color.clear))
                         .overlay(Capsule().strokeBorder(active ? OffbeatTheme.hairline : Color.clear, lineWidth: 0.5))
+                        .shadow(color: active ? Color.black.opacity(0.08) : .clear, radius: 2, y: 1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
         .padding(3)
-        .background(Capsule().fill(OffbeatTheme.surface))
-        .overlay(Capsule().strokeBorder(OffbeatTheme.hairline, lineWidth: 1))
+        .background(Capsule().fill(OffbeatTheme.surface2))
+        .overlay(Capsule().strokeBorder(OffbeatTheme.border, lineWidth: 1))
     }
 
     private func reportHeaderMeta(_ report: PeriodReport) -> some View {
@@ -196,9 +197,10 @@ struct LifeReportsSection: View {
 struct LifeProfileCycleSection: View {
     let store: AppStore
     let life: LifeOverview
+    var onProfileSaved: () -> Void = {}
 
     // Profile form state
-    @State private var ageText: String = ""
+    @State private var birthYearText: String = ""
     @State private var sexValue: String = ""
     @State private var heightText: String = ""
     @State private var weightText: String = ""
@@ -241,8 +243,8 @@ struct LifeProfileCycleSection: View {
         } content: {
             let cols = [GridItem(.adaptive(minimum: 200), spacing: 12)]
             LazyVGrid(columns: cols, alignment: .leading, spacing: 12) {
-                profileField("Age (years)") {
-                    TextField("e.g. 32", text: $ageText)
+                profileField("Birth year") {
+                    TextField("e.g. 1994", text: $birthYearText)
                         .textFieldStyle(.roundedBorder)
                         .disabled(store.demoMode)
                 }
@@ -352,10 +354,11 @@ struct LifeProfileCycleSection: View {
 
     private func syncFormFromProfile(_ profile: UserProfile?) {
         guard let p = profile else { return }
-        if let age = p.age ?? p.effectiveAge {
-            ageText = String(age)
+        let currentYear = Calendar.current.component(.year, from: Date())
+        if let birthYear = p.birthYear ?? p.effectiveAge.map({ currentYear - $0 }) {
+            birthYearText = String(birthYear)
         } else {
-            ageText = ""
+            birthYearText = ""
         }
         sexValue = p.sex ?? ""
         heightText = p.heightCm.map { LifeFormat.compact($0) } ?? ""
@@ -370,14 +373,16 @@ struct LifeProfileCycleSection: View {
         profileError = nil
         profileMessage = nil
 
-        let ageTrim = ageText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parsedAge: Int?
-        if !ageTrim.isEmpty {
-            guard let v = Int(ageTrim), (13...115).contains(v) else {
-                profileError = "Age must be a whole number between 13 and 115."
+        let currentYear = Calendar.current.component(.year, from: Date())
+        let maxBirthYear = currentYear - 10
+        let birthYearTrim = birthYearText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parsedBirthYear: Int?
+        if !birthYearTrim.isEmpty {
+            guard let v = Int(birthYearTrim), (1900...maxBirthYear).contains(v) else {
+                profileError = "Birth year must be a whole number between 1900 and \(maxBirthYear)."
                 return
             }
-            parsedAge = v
+            parsedBirthYear = v
         }
 
         let heightTrim = heightText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -437,7 +442,7 @@ struct LifeProfileCycleSection: View {
         defer { isSavingProfile = false }
 
         let ok = await store.updateProfile(
-            age: parsedAge,
+            birthYear: parsedBirthYear,
             sex: sexValue.isEmpty ? nil : sexValue,
             heightCm: parsedHeight,
             weightKg: parsedWeight,
@@ -447,6 +452,7 @@ struct LifeProfileCycleSection: View {
             cycleTracking: cycleTracking
         )
         if ok {
+            onProfileSaved()
             profileMessage = "Profile saved locally on this Mac."
         } else {
             profileError = store.lastError ?? "Couldn't save profile."
@@ -488,7 +494,7 @@ struct LifeProfileCycleSection: View {
                             Text("Logged starts:")
                                 .font(.system(size: 11.5, design: .monospaced))
                                 .foregroundStyle(OffbeatTheme.muted)
-                            ForEach(starts.prefix(5)) { entry in
+                            ForEach(Array(starts.suffix(5).reversed())) { entry in
                                 LifeCardPill(text: entry.startDate)
                             }
                         }
@@ -501,7 +507,7 @@ struct LifeProfileCycleSection: View {
                             .font(.system(size: 12.5))
                             .foregroundStyle(OffbeatTheme.body)
 
-                        DatePicker("", selection: $periodDate, displayedComponents: .date)
+                        DatePicker("Period start date", selection: $periodDate, displayedComponents: .date)
                             .labelsHidden()
                             .datePickerStyle(.field)
                             .disabled(store.demoMode || isLoggingPeriod)

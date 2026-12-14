@@ -46,6 +46,13 @@ struct LifeCoachSection: View {
                 wakeDate = parsed
             }
         }
+        .onChange(of: wakeOverride) { _, newValue in
+            guard newValue.isEmpty else { return }
+            let target = life.sleepCoach?.wakeTime ?? "07:00"
+            if LifeFormat.formatHHMM(wakeDate) != target {
+                wakeDate = LifeFormat.parseHHMM(target)
+            }
+        }
     }
 
     // MARK: - Health Monitor (5 vitals, adaptive grid)
@@ -286,7 +293,7 @@ struct LifeCoachSection: View {
                 Text("Wake at")
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(OffbeatTheme.muted)
-                DatePicker("", selection: $wakeDate, displayedComponents: .hourAndMinute)
+                DatePicker("Target wake time", selection: $wakeDate, displayedComponents: .hourAndMinute)
                     .labelsHidden()
                     .datePickerStyle(.field)
                     .frame(width: 82)

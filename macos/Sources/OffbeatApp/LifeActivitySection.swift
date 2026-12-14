@@ -20,6 +20,10 @@ struct LifeActivitySection: View {
         !store.demoMode && (store.stravaStatus?.connected == true)
     }
 
+    private var isMutatingWorkout: Bool {
+        savingWorkoutId != nil || uploadingWorkoutId != nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let stress = life.stress {
@@ -118,6 +122,7 @@ struct LifeActivitySection: View {
                 Task { await restoreDismissed(dismissed) }
             }
             .buttonStyle(LifeInlineButtonStyle(activeFill: OffbeatTheme.accentSoft, activeForeground: OffbeatTheme.accent))
+            .disabled(store.demoMode || isMutatingWorkout)
 
             Button {
                 dismissedWorkout = nil
@@ -143,7 +148,7 @@ struct LifeActivitySection: View {
 
     private func workoutRow(_ w: WorkoutSummary) -> some View {
         let isEditing = editingWorkoutId == w.id
-        let isBusy = savingWorkoutId == w.id || uploadingWorkoutId == w.id
+        let isBusy = isMutatingWorkout
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
@@ -243,7 +248,8 @@ struct LifeActivitySection: View {
     @ViewBuilder
     private func stravaControl(for w: WorkoutSummary) -> some View {
         if w.stravaUploaded == true {
-            if let activityId = w.stravaActivityId,
+            if !store.demoMode,
+               let activityId = w.stravaActivityId,
                let url = URL(string: "https://www.strava.com/activities/\(activityId)") {
                 Link("Sent ↗", destination: url)
                     .font(.system(size: 12, weight: .medium))
@@ -263,7 +269,7 @@ struct LifeActivitySection: View {
                 Task { await sendToStrava(w) }
             }
             .buttonStyle(LifeInlineButtonStyle(activeFill: OffbeatTheme.accentSoft, activeForeground: OffbeatTheme.accent))
-            .disabled(store.demoMode || uploadingWorkoutId != nil)
+            .disabled(store.demoMode || isMutatingWorkout)
         }
     }
 
@@ -286,6 +292,7 @@ struct LifeActivitySection: View {
     }
 
     private func dismissWorkout(_ w: WorkoutSummary) async {
+        if editingWorkoutId == w.id { editingWorkoutId = nil }
         savingWorkoutId = w.id
         actionError = nil
         actionFeedback = nil

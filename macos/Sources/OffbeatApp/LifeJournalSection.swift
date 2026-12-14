@@ -100,7 +100,7 @@ struct LifeJournalSection: View {
     }
 
     private func habitRow(key: String, label: String, value: Bool?) -> some View {
-        let busy = savingBehavior == key
+        let busy = savingBehavior != nil
         return HStack(spacing: 10) {
             Text(label)
                 .font(.system(size: 13.5))
@@ -115,6 +115,7 @@ struct LifeJournalSection: View {
                     activeFill: value == true ? OffbeatTheme.green : nil,
                     activeForeground: value == true ? .white : OffbeatTheme.body
                 ))
+                .accessibilityLabel("\(label): Yes")
                 .accessibilityAddTraits(value == true ? .isSelected : [])
                 .disabled(store.demoMode || busy)
 
@@ -125,6 +126,7 @@ struct LifeJournalSection: View {
                     activeFill: value == false ? OffbeatTheme.pillBg : nil,
                     activeForeground: value == false ? OffbeatTheme.pillFg : OffbeatTheme.body
                 ))
+                .accessibilityLabel("\(label): No")
                 .accessibilityAddTraits(value == false ? .isSelected : [])
                 .disabled(store.demoMode || busy)
             }

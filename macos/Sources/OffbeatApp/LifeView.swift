@@ -7,6 +7,7 @@ struct LifeView: View {
     @State private var selectedTab: LifeTab = .healthCoach
     @State private var wakeOverride: String = ""
     @State private var isUpdatingLife: Bool = false
+    @State private var wakeReloadTask: Task<Void, Never>?
 
     enum LifeTab: String, CaseIterable, Identifiable {
         case healthCoach = "Health & Coach"
@@ -61,7 +62,7 @@ struct LifeView: View {
                                 life: life,
                                 wakeOverride: $wakeOverride,
                                 onWakeChange: { newWake in
-                                    Task { await reloadLife(wake: newWake) }
+                                    scheduleWakeReload(newWake)
                                 }
                             )
                         case .longevity:
@@ -73,7 +74,14 @@ struct LifeView: View {
                         case .reports:
                             LifeReportsSection(life: life)
                         case .profile:
-                            LifeProfileCycleSection(store: store, life: life)
+                            LifeProfileCycleSection(
+                                store: store,
+                                life: life,
+                                onProfileSaved: {
+                                    wakeReloadTask?.cancel()
+                                    wakeOverride = ""
+                                }
+                            )
                         }
                     }
                     .padding(24)
@@ -89,6 +97,13 @@ struct LifeView: View {
         }
         .task(id: store.activeDay?.date) {
             await syncLifeForActiveDay()
+        }
+        .onChange(of: store.life?.profile?.wakeTime) { _, _ in
+            wakeReloadTask?.cancel()
+            wakeOverride = ""
+        }
+        .onDisappear {
+            wakeReloadTask?.cancel()
         }
     }
 
@@ -203,6 +218,7 @@ struct LifeView: View {
     // MARK: - Reload logic (avoids redundant double-fetch)
 
     private func syncLifeForActiveDay() async {
+        wakeReloadTask?.cancel()
         guard !store.demoMode else { return }
         let targetDate = store.activeDay?.date
         let wakeArg = wakeOverride.isEmpty ? nil : wakeOverride
@@ -210,6 +226,16 @@ struct LifeView: View {
             return
         }
         await reloadLife(wake: wakeArg)
+    }
+
+    private func scheduleWakeReload(_ newWake: String) {
+        wakeReloadTask?.cancel()
+        guard !store.demoMode else { return }
+        wakeReloadTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await reloadLife(wake: newWake)
+        }
     }
 
     private func reloadLife(wake: String?) async {
