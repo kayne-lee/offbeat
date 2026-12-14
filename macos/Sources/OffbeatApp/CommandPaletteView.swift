@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import OffbeatCore
 
@@ -8,6 +9,7 @@ struct CommandPaletteView: View {
 
     @State private var query: String = ""
     @State private var selectedIndex: Int = 0
+    @State private var keyMonitor: Any?
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -227,24 +229,45 @@ struct CommandPaletteView: View {
         .onAppear {
             selectedIndex = 0
             searchFocused = true
+            installKeyMonitor()
+        }
+        .onDisappear {
+            removeKeyMonitor()
         }
         .onChange(of: query) { _, _ in
             selectedIndex = 0
         }
-        .onKeyPress(.upArrow) {
-            moveSelection(-1)
-            return .handled
-        }
-        .onKeyPress(.downArrow) {
-            moveSelection(1)
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            onDismiss()
-            return .handled
-        }
         .onExitCommand {
             onDismiss()
+        }
+    }
+
+    private func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
+                return event
+            }
+            switch event.keyCode {
+            case 126: // Up arrow
+                moveSelection(-1)
+                return nil
+            case 125: // Down arrow
+                moveSelection(1)
+                return nil
+            case 53: // Escape
+                onDismiss()
+                return nil
+            default:
+                return event
+            }
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
         }
     }
 

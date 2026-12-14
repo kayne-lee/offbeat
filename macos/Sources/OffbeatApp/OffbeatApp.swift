@@ -67,13 +67,11 @@ final class AppWindowController {
         if let action = action ?? openWindowAction {
             action(id: "main")
         }
-        if let existing = NSApp.windows.first(where: { isMainDashboardWindow($0) }) {
-            if existing.isMiniaturized {
-                existing.deminiaturize(nil)
-            }
-            existing.makeKeyAndOrderFront(nil)
+        focusMainWindow()
+        // Re-assert activation after MenuBarExtra popover dismissal so the window never lands behind other apps.
+        DispatchQueue.main.async { [weak self] in
+            self?.focusMainWindow()
         }
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     func openSettingsWindow(using action: OpenSettingsAction? = nil) {
@@ -83,7 +81,30 @@ final class AppWindowController {
         } else {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
+        focusSettingsWindow()
+        DispatchQueue.main.async { [weak self] in
+            self?.focusSettingsWindow()
+        }
+    }
+
+    private func focusMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
+        if let existing = NSApp.windows.first(where: { isMainDashboardWindow($0) }) {
+            if existing.isMiniaturized {
+                existing.deminiaturize(nil)
+            }
+            existing.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func focusSettingsWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if let settingsWin = NSApp.windows.first(where: { isSettingsWindow($0) }) {
+            if settingsWin.isMiniaturized {
+                settingsWin.deminiaturize(nil)
+            }
+            settingsWin.makeKeyAndOrderFront(nil)
+        }
     }
 
     func showAboutPanel(store: AppStore) {
@@ -115,7 +136,7 @@ final class AppWindowController {
         // Defer one runloop turn so SwiftUI/AppKit finishes ordering out the closing window.
         DispatchQueue.main.async {
             let hasOtherRegular = NSApp.windows.contains { win in
-                win !== closing && win.isVisible && self.isRegularAppWindow(win)
+                win !== closing && (win.isVisible || win.isMiniaturized) && self.isRegularAppWindow(win)
             }
             if !hasOtherRegular, NSApp.activationPolicy() != .accessory {
                 NSApp.setActivationPolicy(.accessory)
@@ -139,6 +160,12 @@ final class AppWindowController {
     private func isMainDashboardWindow(_ window: NSWindow) -> Bool {
         guard isRegularAppWindow(window) else { return false }
         return window.identifier?.rawValue == "main" || window.title == "Offbeat"
+    }
+
+    private func isSettingsWindow(_ window: NSWindow) -> Bool {
+        guard isRegularAppWindow(window) else { return false }
+        let id = window.identifier?.rawValue.lowercased() ?? ""
+        return id.contains("settings") || window.title.localizedCaseInsensitiveContains("settings")
     }
 }
 

@@ -91,18 +91,20 @@ struct MenuBarView: View {
             )
 
             // Relative last sync + next auto-sync schedule
-            HStack(spacing: 6) {
-                Text("Synced \(Formatters.relativeISO(store.status?.database?.lastSync))")
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let nextLabel = nextSyncLabel {
-                    Text(nextLabel)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                HStack(spacing: 6) {
+                    Text(lastSyncLabel(now: context.date))
                         .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let nextLabel = nextSyncLabel(now: context.date) {
+                        Text(nextLabel)
+                            .lineLimit(1)
+                    }
                 }
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(OffbeatTheme.muted)
+                .accessibilityElement(children: .combine)
             }
-            .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(OffbeatTheme.muted)
-            .accessibilityElement(children: .combine)
 
             if let error = store.lastError {
                 Text(error)
@@ -232,13 +234,20 @@ struct MenuBarView: View {
         return "local & private"
     }
 
-    private var nextSyncLabel: String? {
+    private func lastSyncLabel(now: Date) -> String {
+        guard let lastSync = store.status?.database?.lastSync, !lastSync.isEmpty else {
+            return "Never synced"
+        }
+        return "Synced \(Formatters.relativeISO(lastSync, now: now))"
+    }
+
+    private func nextSyncLabel(now: Date) -> String? {
         if store.demoMode { return "Auto-sync paused" }
         guard let next = store.nextSyncAt else {
             return store.autoSyncInterval == .off ? "Auto-sync off" : nil
         }
         let iso = ISO8601DateFormatter().string(from: next)
-        let relative = Formatters.relativeISO(iso)
+        let relative = Formatters.relativeISO(iso, now: now)
         return "Next: \(relative.lowercased())"
     }
 

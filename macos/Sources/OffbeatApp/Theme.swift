@@ -217,28 +217,11 @@ struct OffbeatMonoBadge: View {
     }
 }
 
-struct OffbeatFocusRing<S: InsettableShape>: ViewModifier {
-    let shape: S
-    @FocusState private var isFocused: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .contentShape(shape)
-            .focusEffectDisabled()
-            .focused($isFocused)
-            .overlay(
-                shape
-                    .strokeBorder(OffbeatTheme.accent, lineWidth: 2)
-                    .padding(-2)
-                    .opacity(isFocused ? 1 : 0)
-                    .animation(.easeOut(duration: 0.12), value: isFocused)
-            )
-    }
-}
-
 extension View {
-    func offbeatFocusRing<S: InsettableShape>(_ shape: S) -> some View {
-        modifier(OffbeatFocusRing(shape: shape))
+    func offbeatFocusRing<S: Shape>(_ shape: S) -> some View {
+        self
+            .contentShape(shape)
+            .contentShape(.focusEffect, shape)
     }
 }
 
@@ -441,13 +424,23 @@ struct HeaderWindowDragView: NSViewRepresentable {
             }
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                removeObservers()
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             removeObservers()
             guard let window else { return }
             // Keep dragging scoped strictly to this header region so charts/scroll views remain interactive.
             window.isMovableByWindowBackground = false
-            onFullScreenChange?(window.styleMask.contains(.fullScreen))
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.onFullScreenChange?(window.styleMask.contains(.fullScreen))
+            }
 
             let center = NotificationCenter.default
             let names: [Notification.Name] = [
@@ -458,13 +451,16 @@ struct HeaderWindowDragView: NSViewRepresentable {
             ]
             for name in names {
                 let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self, weak window] note in
-                    guard let self, let window else { return }
-                    let entering = note.name == NSWindow.willEnterFullScreenNotification
-                        || note.name == NSWindow.didEnterFullScreenNotification
-                    let exiting = note.name == NSWindow.willExitFullScreenNotification
-                        || note.name == NSWindow.didExitFullScreenNotification
-                    let isFull = entering ? true : (exiting ? false : window.styleMask.contains(.fullScreen))
-                    self.onFullScreenChange?(isFull)
+                    let noteName = note.name
+                    MainActor.assumeIsolated {
+                        guard let self, let window else { return }
+                        let entering = noteName == NSWindow.willEnterFullScreenNotification
+                            || noteName == NSWindow.didEnterFullScreenNotification
+                        let exiting = noteName == NSWindow.willExitFullScreenNotification
+                            || noteName == NSWindow.didExitFullScreenNotification
+                        let isFull = entering ? true : (exiting ? false : window.styleMask.contains(.fullScreen))
+                        self.onFullScreenChange?(isFull)
+                    }
                 }
                 observers.append(token)
             }
@@ -476,10 +472,6 @@ struct HeaderWindowDragView: NSViewRepresentable {
                 center.removeObserver(token)
             }
             observers.removeAll()
-        }
-
-        deinit {
-            removeObservers()
         }
     }
 }

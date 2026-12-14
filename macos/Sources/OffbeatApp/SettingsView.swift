@@ -39,6 +39,7 @@ struct SettingsView: View {
                         }
                     }
                     .controlSize(.small)
+                    .accessibilityLabel("Browse for Offbeat CLI path")
                 }
 
                 HStack(spacing: 8) {
@@ -59,6 +60,7 @@ struct SettingsView: View {
                         }
                     }
                     .controlSize(.small)
+                    .accessibilityLabel("Browse for Offbeat database path")
                 }
 
                 HStack {
@@ -114,7 +116,8 @@ struct SettingsView: View {
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
         if let initialPath, !initialPath.isEmpty {
-            let url = URL(fileURLWithPath: initialPath)
+            let expanded = (initialPath as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded)
             panel.directoryURL = url.deletingLastPathComponent()
         }
         if panel.runModal() == .OK, let selected = panel.url {

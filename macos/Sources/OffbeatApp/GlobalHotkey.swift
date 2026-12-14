@@ -15,10 +15,6 @@ final class GlobalHotkeyManager {
 
     private init() {}
 
-    var isRegistered: Bool {
-        hotKeyRef != nil
-    }
-
     func configure(enabled: Bool, onTrigger: @escaping @MainActor () -> Void) {
         self.onTrigger = onTrigger
         setEnabled(enabled)
@@ -43,7 +39,7 @@ final class GlobalHotkeyManager {
         let handlerStatus = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, eventRef, _ -> OSStatus in
-                guard let eventRef else { return noErr }
+                guard let eventRef else { return OSStatus(eventNotHandledErr) }
                 var incomingID = EventHotKeyID()
                 let paramStatus = GetEventParameter(
                     eventRef,
@@ -54,12 +50,13 @@ final class GlobalHotkeyManager {
                     nil,
                     &incomingID
                 )
-                if paramStatus == noErr,
-                   incomingID.signature == GlobalHotkeyManager.signature,
-                   incomingID.id == GlobalHotkeyManager.hotKeyID {
-                    Task { @MainActor in
-                        GlobalHotkeyManager.shared.handleHotKey()
-                    }
+                guard paramStatus == noErr,
+                      incomingID.signature == GlobalHotkeyManager.signature,
+                      incomingID.id == GlobalHotkeyManager.hotKeyID else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                Task { @MainActor in
+                    GlobalHotkeyManager.shared.handleHotKey()
                 }
                 return noErr
             },
