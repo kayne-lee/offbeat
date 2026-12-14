@@ -25,9 +25,11 @@ final class AppWindowController {
 
     private var openWindowAction: OpenWindowAction?
     private var openSettingsAction: OpenSettingsAction?
+    private weak var mainWindow: NSWindow?
     private var aboutWindow: NSWindow?
     private var observersInstalled = false
     private var observers: [NSObjectProtocol] = []
+    var onPolicyChange: (() -> Void)?
 
     private init() {}
 
@@ -89,7 +91,7 @@ final class AppWindowController {
 
     private func focusMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let existing = NSApp.windows.first(where: { isMainDashboardWindow($0) }) {
+        if let existing = NSApp.windows.first(where: { isMainDashboardWindow($0) }) ?? mainWindow {
             if existing.isMiniaturized {
                 existing.deminiaturize(nil)
             }
@@ -128,6 +130,10 @@ final class AppWindowController {
 
     private func handleWindowDidFocus(_ window: NSWindow) {
         guard isRegularAppWindow(window) else { return }
+        if isMainDashboardWindow(window) {
+            window.isReleasedWhenClosed = false
+            mainWindow = window
+        }
         ensureRegularPolicy()
     }
 
@@ -140,6 +146,7 @@ final class AppWindowController {
             }
             if !hasOtherRegular, NSApp.activationPolicy() != .accessory {
                 NSApp.setActivationPolicy(.accessory)
+                self.onPolicyChange?()
             }
         }
     }
@@ -186,6 +193,8 @@ final class StatusBarController: NSObject {
         isStopped = false
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "dev.getoffbeat.Offbeat.statusItem"
+        item.isVisible = true
         if let button = item.button {
             button.imagePosition = .imageLeading
             button.image = templateIcon
@@ -201,6 +210,7 @@ final class StatusBarController: NSObject {
         let hosting = NSHostingController(rootView: root)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
+        popover.contentSize = NSSize(width: 312, height: 340)
         popover.behavior = .transient
         popover.animates = true
 
@@ -236,12 +246,29 @@ final class StatusBarController: NSObject {
         }
     }
 
+    func ensureVisible() {
+        statusItem?.isVisible = true
+        updateButton()
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem?.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
             updateButton()
+            if let store, !store.isLoading && store.lastRefreshed == nil {
+                Task { @MainActor in
+                    await store.refresh(autoFallbackToDemo: true)
+                }
+            }
+            if let hosting = popover.contentViewController {
+                hosting.view.layoutSubtreeIfNeeded()
+                let fit = hosting.view.fittingSize
+                if fit.width > 0 && fit.height > 0 {
+                    popover.contentSize = NSSize(width: max(312, fit.width), height: fit.height)
+                }
+            }
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
@@ -252,6 +279,7 @@ final class StatusBarController: NSObject {
         guard !isStopped, let store else { return }
         withObservationTracking {
             _ = store.isSyncing
+            _ = store.isLoading
             _ = store.latestDay?.recovery
             _ = store.themePreference
         } onChange: { [weak self] in
@@ -264,6 +292,7 @@ final class StatusBarController: NSObject {
 
     private func updateButton() {
         guard let button = statusItem?.button, let store else { return }
+        statusItem?.isVisible = true
         let showRecovery: Bool
         if UserDefaults.standard.object(forKey: OffbeatAppStorageKey.showMenuBarRecovery) == nil {
             showRecovery = true
@@ -271,8 +300,12 @@ final class StatusBarController: NSObject {
             showRecovery = UserDefaults.standard.bool(forKey: OffbeatAppStorageKey.showMenuBarRecovery)
         }
 
-        if store.isSyncing {
-            let syncImg = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Offbeat syncing strap")
+        let isBusy = store.isSyncing || store.isLoading
+        if isBusy {
+            let syncImg = NSImage(
+                systemSymbolName: "arrow.triangle.2.circlepath",
+                accessibilityDescription: store.isSyncing ? "Offbeat syncing strap" : "Offbeat loading"
+            )
             syncImg?.isTemplate = true
             button.image = syncImg ?? templateIcon
         } else {
@@ -281,14 +314,19 @@ final class StatusBarController: NSObject {
 
         if showRecovery, let recovery = store.latestDay?.recovery {
             let pct = Int(recovery.rounded())
-            button.title = " \(pct)%"
+            button.title = store.isSyncing ? " …" : " \(pct)%"
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
             button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat — \(pct)% recovery"
             button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat, \(pct) percent recovery")
+        } else if isBusy {
+            button.title = " …"
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat — loading"
+            button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat, loading")
         } else {
             button.title = ""
-            button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat"
-            button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat")
+            button.toolTip = "Offbeat"
+            button.setAccessibilityLabel("Offbeat")
         }
 
         switch store.themePreference {
@@ -325,6 +363,9 @@ final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
             NSApp.applicationIconImage = OffbeatMark.makeAppIconImage()
         }
         statusBar.install(store: store)
+        AppWindowController.shared.onPolicyChange = { [weak self] in
+            self?.statusBar.ensureVisible()
+        }
         AppWindowController.shared.installWindowObservers()
         Task { @MainActor in
             await store.start()
@@ -333,6 +374,10 @@ final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
         GlobalHotkeyManager.shared.configure(enabled: hotkeyEnabled) {
             AppWindowController.shared.openMainWindow()
         }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
