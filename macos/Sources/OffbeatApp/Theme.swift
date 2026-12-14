@@ -160,7 +160,7 @@ struct OffbeatMark: View {
             let lineWidth: CGFloat = 1.6
             // Pulse bounds in the 24×24 source space, padded by half the stroke so nothing clips.
             let bounds = CGRect(x: 4, y: 8, width: 16, height: 9).insetBy(dx: -lineWidth / 2, dy: -lineWidth / 2)
-            let scale = min((rect.width - 1) / bounds.width, (rect.height - 1) / bounds.height)
+            let scale = min((rect.width - 2) / bounds.width, (rect.height - 2) / bounds.height)
             let origin = NSPoint(x: rect.midX - bounds.midX * scale, y: rect.midY - bounds.midY * scale)
 
             func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {

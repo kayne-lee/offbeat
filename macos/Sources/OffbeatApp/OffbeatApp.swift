@@ -255,8 +255,9 @@ final class StatusBarController: NSObject {
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if let window = popover.contentViewController?.view.window {
-                // Join the revealed fullscreen menu bar instead of pulling Offbeat to its own Space.
-                window.collectionBehavior.formUnion(.fullScreenAuxiliary)
+                // No NSApp.activate: activation would pull the user out of another app's fullscreen Space.
+                // Trade-off accepted: the popover takes keyboard focus only after a click inside.
+                window.collectionBehavior.formUnion([.fullScreenAuxiliary, .moveToActiveSpace])
                 window.makeKey()
             }
         }
