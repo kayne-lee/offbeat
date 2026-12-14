@@ -169,13 +169,154 @@ final class AppWindowController {
     }
 }
 
+/// Native AppKit menu bar status item + popover controller.
+/// Uses `NSStatusBar.system` directly instead of SwiftUI `MenuBarExtra` so the menu bar icon appears
+/// reliably in both unbundled `swift run Offbeat` launches (no `CFBundleIdentifier`) and packaged `.app` bundles.
+@MainActor
+final class StatusBarController: NSObject {
+    private var statusItem: NSStatusItem?
+    private let popover = NSPopover()
+    private var defaultsObserver: NSObjectProtocol?
+    private weak var store: AppStore?
+    private let templateIcon: NSImage = OffbeatMark.makeMenuBarTemplateImage()
+    private var isStopped = false
+
+    func install(store: AppStore) {
+        self.store = store
+        isStopped = false
+
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.imagePosition = .imageLeading
+            button.image = templateIcon
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.toolTip = "Offbeat"
+        }
+        statusItem = item
+
+        let root = MenuBarPopoverRoot(store: store) { [weak self] in
+            self?.closePopover()
+        }
+        let hosting = NSHostingController(rootView: root)
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
+        popover.behavior = .transient
+        popover.animates = true
+
+        defaultsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateButton()
+            }
+        }
+
+        observeStore()
+    }
+
+    func remove() {
+        isStopped = true
+        closePopover()
+        if let defaultsObserver {
+            NotificationCenter.default.removeObserver(defaultsObserver)
+            self.defaultsObserver = nil
+        }
+        if let statusItem {
+            NSStatusBar.system.removeStatusItem(statusItem)
+            self.statusItem = nil
+        }
+    }
+
+    func closePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
+    }
+
+    @objc private func togglePopover(_ sender: Any?) {
+        guard let button = statusItem?.button else { return }
+        if popover.isShown {
+            popover.performClose(sender)
+        } else {
+            updateButton()
+            NSApp.activate(ignoringOtherApps: true)
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    private func observeStore() {
+        guard !isStopped, let store else { return }
+        withObservationTracking {
+            _ = store.isSyncing
+            _ = store.latestDay?.recovery
+            _ = store.themePreference
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observeStore()
+            }
+        }
+        updateButton()
+    }
+
+    private func updateButton() {
+        guard let button = statusItem?.button, let store else { return }
+        let showRecovery: Bool
+        if UserDefaults.standard.object(forKey: OffbeatAppStorageKey.showMenuBarRecovery) == nil {
+            showRecovery = true
+        } else {
+            showRecovery = UserDefaults.standard.bool(forKey: OffbeatAppStorageKey.showMenuBarRecovery)
+        }
+
+        if store.isSyncing {
+            let syncImg = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: "Offbeat syncing strap")
+            syncImg?.isTemplate = true
+            button.image = syncImg ?? templateIcon
+        } else {
+            button.image = templateIcon
+        }
+
+        if showRecovery, let recovery = store.latestDay?.recovery {
+            let pct = Int(recovery.rounded())
+            button.title = " \(pct)%"
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat — \(pct)% recovery"
+            button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat, \(pct) percent recovery")
+        } else {
+            button.title = ""
+            button.toolTip = store.isSyncing ? "Offbeat — syncing strap" : "Offbeat"
+            button.setAccessibilityLabel(store.isSyncing ? "Offbeat, syncing strap" : "Offbeat")
+        }
+
+        switch store.themePreference {
+        case .system: popover.appearance = nil
+        case .light: popover.appearance = NSAppearance(named: .aqua)
+        case .dark: popover.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+private struct MenuBarPopoverRoot: View {
+    @Bindable var store: AppStore
+    let onDismiss: () -> Void
+
+    var body: some View {
+        MenuBarView(store: store, onDismiss: onDismiss)
+            .preferredColorScheme(store.themePreference.colorScheme)
+    }
+}
+
 @MainActor
 final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
     let store = AppStore()
     let uiState = AppUIState()
+    private let statusBar = StatusBarController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Ensure unbundled `swift run Offbeat` launches get a full macOS menu bar, Dock icon, and MenuBarExtra.
+        // Ensure unbundled `swift run Offbeat` launches get a full macOS menu bar, Dock icon, and status item.
         if Bundle.main.bundleURL.pathExtension != "app" {
             NSApp.setActivationPolicy(.regular)
             NSApp.applicationIconImage = OffbeatMark.makeAppIconImage()
@@ -183,6 +324,7 @@ final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
         } else if NSApp.applicationIconImage == nil {
             NSApp.applicationIconImage = OffbeatMark.makeAppIconImage()
         }
+        statusBar.install(store: store)
         AppWindowController.shared.installWindowObservers()
         Task { @MainActor in
             await store.start()
@@ -201,6 +343,7 @@ final class OffbeatAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        statusBar.remove()
         GlobalHotkeyManager.shared.unregister()
         OffbeatCLI.terminateActiveProcesses()
     }
@@ -273,50 +416,10 @@ struct OffbeatApp: App {
             }
         }
 
-        MenuBarExtra {
-            MenuBarView(store: store)
-                .preferredColorScheme(store.themePreference.colorScheme)
-        } label: {
-            MenuBarLabel(store: store)
-        }
-        .menuBarExtraStyle(.window)
-
         Settings {
             SettingsView(store: store)
                 .preferredColorScheme(store.themePreference.colorScheme)
         }
-    }
-}
-
-private struct MenuBarLabel: View {
-    let store: AppStore
-    @AppStorage(OffbeatAppStorageKey.showMenuBarRecovery) private var showMenuBarRecovery = true
-    private static let templateIcon: NSImage = OffbeatMark.makeMenuBarTemplateImage()
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if store.isSyncing {
-                Image(systemName: "arrow.triangle.2.circlepath")
-            } else {
-                Image(nsImage: Self.templateIcon)
-            }
-            if showMenuBarRecovery, let recovery = store.latestDay?.recovery {
-                Text("\(Int(recovery.rounded()))%")
-                    .monospacedDigit()
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel)
-    }
-
-    private var accessibilityLabel: String {
-        if store.isSyncing {
-            return "Offbeat, syncing strap"
-        }
-        if let recovery = store.latestDay?.recovery {
-            return "Offbeat, \(Int(recovery.rounded())) percent recovery"
-        }
-        return "Offbeat"
     }
 }
 
