@@ -546,3 +546,60 @@ struct HeaderWindowDragView: NSViewRepresentable {
 
 /// Backwards-compatible alias for scoped drag region.
 typealias WindowDragAccessor = HeaderWindowDragView
+
+/// Sleep / recovery / strain gauge shared by the menu bar popover and Today.
+struct MetricRing: View {
+    let label: String
+    let text: String
+    let valueText: String
+    let fraction: Double?
+    let color: Color
+    var sub: String? = nil
+    var subTitle: String? = nil
+    var badge: AnyView? = nil
+    var size: CGFloat = 66
+
+    private var lineWidth: CGFloat { max(5, size * 0.09) }
+    private var numberSize: CGFloat { size * 0.23 }
+    private var compact: Bool { size < 80 }
+
+    var body: some View {
+        VStack(spacing: compact ? 6 : 8) {
+            ZStack {
+                Circle()
+                    .stroke(.quaternary, lineWidth: lineWidth)
+
+                if let fraction {
+                    Circle()
+                        .trim(from: 0, to: min(max(fraction, 0), 1))
+                        .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+
+                Text(text)
+                    .font(.system(size: numberSize, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .frame(width: size, height: size)
+
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.system(size: compact ? 11 : 13))
+                    .foregroundStyle(OffbeatTheme.muted)
+                if let badge { badge }
+            }
+
+            if let sub {
+                Text(sub)
+                    .font(.system(size: compact ? 9.5 : 11.5, design: .monospaced))
+                    .foregroundStyle(OffbeatTheme.muted)
+                    .lineLimit(1)
+                    .help(subTitle ?? "")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText)
+    }
+}

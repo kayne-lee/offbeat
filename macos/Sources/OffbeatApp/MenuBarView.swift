@@ -284,39 +284,3 @@ struct MenuBarView: View {
     }
 }
 
-private struct MetricRing: View {
-    let label: String
-    let text: String
-    let valueText: String
-    let fraction: Double?
-    let color: Color
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .stroke(.quaternary, lineWidth: 6)
-
-                if let fraction {
-                    Circle()
-                        .trim(from: 0, to: min(max(fraction, 0), 1))
-                        .stroke(color, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-
-                Text(text)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-            }
-            .frame(width: 66, height: 66)
-
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(valueText)
-    }
-}
