@@ -158,6 +158,25 @@ public final class OffbeatCLI: Sendable {
         }
 
         let home = fm.homeDirectoryForCurrentUser.path
+        let uvCandidates = [
+            "\(home)/.local/bin/uv",
+            "/opt/homebrew/bin/uv",
+            "/usr/local/bin/uv",
+            "\(home)/.cargo/bin/uv"
+        ]
+        let uvPath = uvCandidates.first(where: { fm.isExecutableFile(atPath: $0) }) ?? findInPATH("uv")
+
+        // Prefer the local repo checkout's CLI over stale global shims (e.g. pyenv) when running from source.
+        if let repoDir = findLocalRepoRoot() {
+            let repoVenvBin = "\(repoDir)/.venv/bin/offbeat"
+            if fm.isExecutableFile(atPath: repoVenvBin) {
+                return CLIInvocation(executablePath: repoVenvBin, workingDirectory: repoDir)
+            }
+            if let uvPath {
+                return CLIInvocation(executablePath: uvPath, prefixArgs: ["run", "--directory", repoDir, "offbeat"])
+            }
+        }
+
         let directCandidates = [
             "\(home)/.local/bin/offbeat",
             "/opt/homebrew/bin/offbeat",
@@ -172,17 +191,7 @@ public final class OffbeatCLI: Sendable {
             return CLIInvocation(executablePath: fromPath)
         }
 
-        let uvCandidates = [
-            "\(home)/.local/bin/uv",
-            "/opt/homebrew/bin/uv",
-            "/usr/local/bin/uv",
-            "\(home)/.cargo/bin/uv"
-        ]
-        let uvPath = uvCandidates.first(where: { fm.isExecutableFile(atPath: $0) }) ?? findInPATH("uv")
         if let uvPath {
-            if let repoDir = findLocalRepoRoot() {
-                return CLIInvocation(executablePath: uvPath, prefixArgs: ["run", "--directory", repoDir, "offbeat"])
-            }
             return CLIInvocation(executablePath: uvPath, prefixArgs: ["tool", "run", "offbeat"])
         }
 
@@ -217,8 +226,13 @@ public final class OffbeatCLI: Sendable {
     public func fetchReport(days: Int = 365, withNormals: Bool = true) async throws -> ReportDocument {
         var args = ["report", "--json", "--days", String(days)]
         if withNormals { args.append("--with-normals") }
-        let data = try await run(args: args, timeout: Self.offlineReadTimeout)
-        return try decode(ReportDocument.self, from: data)
+        do {
+            let data = try await run(args: args, timeout: Self.offlineReadTimeout)
+            return try decode(ReportDocument.self, from: data)
+        } catch let OffbeatCLIError.commandFailed(_, msg) where withNormals && msg.contains("unrecognized arguments") && msg.contains("--with-normals") {
+            let data = try await run(args: ["report", "--json", "--days", String(days)], timeout: Self.offlineReadTimeout)
+            return try decode(ReportDocument.self, from: data)
+        }
     }
 
     public func fetchLife(days: Int = 90, date: String? = nil, wake: String? = nil) async throws -> LifeOverview {

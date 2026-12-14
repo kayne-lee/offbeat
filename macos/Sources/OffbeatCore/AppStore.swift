@@ -546,8 +546,12 @@ public final class AppStore {
             }
         } catch {
             if demoMode { return }
-            if autoFallbackToDemo {
-                enableDemoFallback(message: "Offbeat CLI or database not found — showing Demo Mode.")
+            if autoFallbackToDemo,
+               case OffbeatCLIError.executableNotFound = error {
+                enableDemoFallback(message: "Offbeat CLI not found — showing Demo Mode.")
+            } else if autoFallbackToDemo,
+                      case OffbeatCLIError.overrideNotExecutable = error {
+                enableDemoFallback(message: "Offbeat CLI not found — showing Demo Mode.")
             } else {
                 recordError(error)
             }
