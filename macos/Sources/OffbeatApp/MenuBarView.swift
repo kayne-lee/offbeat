@@ -4,8 +4,7 @@ import OffbeatCore
 
 struct MenuBarView: View {
     @Bindable var store: AppStore
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
+    var onDismiss: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -123,7 +122,8 @@ struct MenuBarView: View {
                 Button {
                     if store.demoMode {
                         store.selectedSection = .strap
-                        AppWindowController.shared.openMainWindow(using: openWindow)
+                        onDismiss?()
+                        AppWindowController.shared.openMainWindow()
                     } else {
                         Task { await store.syncNow() }
                     }
@@ -149,7 +149,8 @@ struct MenuBarView: View {
                 .help(store.demoMode ? "Inspect strap & local data settings" : "Sync WHOOP strap now")
 
                 Button {
-                    AppWindowController.shared.openMainWindow(using: openWindow)
+                    onDismiss?()
+                    AppWindowController.shared.openMainWindow()
                 } label: {
                     Text("Open")
                         .frame(maxWidth: .infinity)
@@ -176,7 +177,8 @@ struct MenuBarView: View {
                 Spacer()
 
                 Button("Settings…") {
-                    AppWindowController.shared.openSettingsWindow(using: openSettings)
+                    onDismiss?()
+                    AppWindowController.shared.openSettingsWindow()
                 }
                 .buttonStyle(.plain)
                 .offbeatFocusRing(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -195,10 +197,6 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 312)
         .background(OffbeatTheme.bg)
-        .onAppear {
-            AppWindowController.shared.register(openWindow: openWindow)
-            AppWindowController.shared.register(openSettings: openSettings)
-        }
     }
 
     private func metricCell(label: String, value: String, dot: Color? = nil) -> some View {
