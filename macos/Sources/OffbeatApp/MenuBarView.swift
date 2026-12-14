@@ -20,11 +20,13 @@ struct MenuBarView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
                     .lineLimit(2)
+                    .padding(.horizontal, 4)
             } else if let message = store.lastSyncMessage {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
+                    .padding(.horizontal, 4)
             }
 
             footer
@@ -70,6 +72,7 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Hero
@@ -77,27 +80,8 @@ struct MenuBarView: View {
     private var heroCard: some View {
         card {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Recovery")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-
-                if let day = store.latestDay, day.hasData {
-                    HStack(spacing: 6) {
-                        Text(Formatters.number(day.recovery, suffix: "%"))
-                            .font(.title2.weight(.semibold))
-                            .monospacedDigit()
-                        if let recovery = day.recovery {
-                            Circle()
-                                .fill(OffbeatTheme.recoveryColor(recovery))
-                                .frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
-                        }
-                    }
-
-                    if let recovery = day.recovery {
-                        ProgressView(value: recovery, total: 100)
-                            .tint(OffbeatTheme.recoveryColor(recovery))
-                    }
+                if let day = store.latestDay {
+                    recoveryBlock(day)
 
                     HStack(spacing: 12) {
                         stat("Sleep", Formatters.hoursMinutes(day.asleepH))
@@ -112,6 +96,42 @@ struct MenuBarView: View {
                 }
             }
         }
+    }
+
+    private func recoveryBlock(_ day: DayMetric) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Recovery")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(Formatters.shortDate(day.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if let recovery = day.recovery {
+                HStack(spacing: 6) {
+                    Text(Formatters.number(recovery, suffix: "%"))
+                        .font(.title2.weight(.semibold))
+                        .monospacedDigit()
+                    Circle()
+                        .fill(OffbeatTheme.recoveryColor(recovery))
+                        .frame(width: 7, height: 7)
+                }
+
+                ProgressView(value: recovery, total: 100)
+                    .tint(OffbeatTheme.recoveryColor(recovery))
+                    .accessibilityHidden(true)
+            } else {
+                Text("No recovery score")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recovery")
+        .accessibilityValue(day.recovery.map { "\(Int($0.rounded())) percent" } ?? "No score")
     }
 
     private func stat(_ label: String, _ value: String) -> some View {
@@ -141,6 +161,7 @@ struct MenuBarView: View {
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .accessibilityElement(children: .combine)
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Footer
@@ -156,15 +177,10 @@ struct MenuBarView: View {
                     Task { await store.syncNow() }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    if !store.demoMode && store.isSyncing {
-                        ProgressView()
-                            .controlSize(.mini)
-                    }
-                    Text(syncLabel)
-                }
+                Text(syncLabel)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.small)
             .disabled(!store.demoMode && store.isSyncing)
             .accessibilityLabel(syncAccessibilityLabel)
             .help(store.demoMode ? "Inspect strap & local data settings" : "Sync WHOOP strap now")
@@ -173,6 +189,8 @@ struct MenuBarView: View {
                 onDismiss?()
                 AppWindowController.shared.openMainWindow()
             }
+            .buttonStyle(.borderless)
+            .font(.caption)
             .accessibilityLabel("Open Offbeat dashboard")
             .help("Open the Offbeat window")
 
@@ -185,6 +203,7 @@ struct MenuBarView: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.borderless)
+            .font(.caption)
             .help("Settings")
             .accessibilityLabel("Settings")
 
@@ -192,9 +211,11 @@ struct MenuBarView: View {
                 NSApp.terminate(nil)
             }
             .buttonStyle(.borderless)
+            .font(.caption)
             .help("Quit Offbeat")
             .accessibilityLabel("Quit Offbeat")
         }
+        .padding(.horizontal, 4)
     }
 
     // MARK: - Card
