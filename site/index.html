@@ -83,6 +83,10 @@ nav a:hover { color: var(--fg); }
 .pill-light:hover { background: var(--surface-2); }
 .pill svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .header-cta { padding: 13px 18px; font-size: 16px; }
+.download-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.download-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; font-size: 12.5px; color: var(--muted); }
+.download-meta .ver { color: var(--body); }
+.download-note { margin: 0; font-size: 12.5px; color: var(--muted); }
 
 /* hero */
 .hero { padding-top: 80px; }
@@ -200,7 +204,10 @@ details[open] .pm::after { transform: rotate(0deg); }
       <a href="#agents">AI agents</a>
       <a href="#faq">FAQ</a>
     </nav>
-    <a class="pill pill-dark header-cta" href="https://github.com/kayne-lee/offbeat">View on GitHub</a>
+    <a class="pill pill-dark header-cta" href="https://github.com/kayne-lee/offbeat/releases/latest/download/Offbeat-macOS.dmg">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7m0 0 3-3m-3 3-3-3M3.5 12.5h9"/></svg>
+      Download
+    </a>
   </div>
 </header>
 
@@ -211,12 +218,25 @@ details[open] .pm::after { transform: rotate(0deg); }
       <p class="lede">Offbeat syncs a WHOOP 5.0 or MG strap to your Mac over Bluetooth and computes sleep stages, HRV,
         recovery, strain, VO2 max, and more locally in SQLite. Open source, MIT licensed, and runs completely offline.</p>
       <div class="ctas">
-        <a class="pill pill-dark" href="/demo/">
+        <a class="pill pill-dark" href="https://github.com/kayne-lee/offbeat/releases/latest/download/Offbeat-macOS.dmg">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7m0 0 3-3m-3 3-3-3M3.5 12.5h9"/></svg>
+          Download for macOS
+        </a>
+        <a class="pill pill-light" href="/demo/">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z"/></svg>
           Try live demo
         </a>
         <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat">View on GitHub</a>
         <a class="pill pill-light" href="#how">Get started</a>
+      </div>
+      <div class="download-foot">
+        <div class="download-meta">
+          <span class="ver mono" data-app-version>v0.1.2</span>
+          <span aria-hidden="true">·</span><span>macOS 14+</span>
+          <span aria-hidden="true">·</span><span>Apple silicon &amp; Intel</span>
+          <span aria-hidden="true">·</span><span>Free &amp; open source</span>
+        </div>
+        <p class="download-note">First launch: right-click Offbeat → Open. The app is ad-hoc signed, not notarized.</p>
       </div>
       <div class="install-row">
         <div class="install">
@@ -426,7 +446,11 @@ offbeat dashboard at http://127.0.0.1:8765/  (Ctrl-C to stop)
   <div class="wrap">
     <p class="footer-line">Keep wearing the strap<br>you already paid for.</p>
     <div class="ctas">
-      <a class="pill pill-dark" href="/demo/">Try live demo</a>
+      <a class="pill pill-dark" href="https://github.com/kayne-lee/offbeat/releases/latest/download/Offbeat-macOS.dmg">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7m0 0 3-3m-3 3-3-3M3.5 12.5h9"/></svg>
+        Download for macOS
+      </a>
+      <a class="pill pill-light" href="/demo/">Try live demo</a>
       <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat">View on GitHub</a>
       <a class="pill pill-light" href="https://github.com/kayne-lee/offbeat#readme">Read the README</a>
     </div>
@@ -449,6 +473,16 @@ offbeat dashboard at http://127.0.0.1:8765/  (Ctrl-C to stop)
       setTimeout(() => { btn.textContent = "Copy"; }, 1600);
     });
   });
+
+  const versionEls = document.querySelectorAll("[data-app-version]");
+  if (versionEls.length) {
+    fetch("https://api.github.com/repos/kayne-lee/offbeat/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((release) => {
+        if (release && release.tag_name) versionEls.forEach((el) => { el.textContent = release.tag_name; });
+      })
+      .catch(() => {});
+  }
 
   const reveal = document.querySelectorAll(".reveal");
   if (!("IntersectionObserver" in window)) reveal.forEach((el) => el.classList.add("in"));
