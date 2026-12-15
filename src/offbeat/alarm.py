@@ -205,8 +205,8 @@ async def set_alarm_on_link(
     link,
     alarm_unix_s: int,
     *,
-    revision: int = 1,
-    alarm_id: int = 0,
+    revision: int = 4,
+    alarm_id: int = 1,
     field: int = 0,
     haptics: AlarmHapticsPattern | None = None,
     tz=None,
@@ -230,8 +230,8 @@ async def set_alarm_on_link(
 async def get_alarm_on_link(
     link,
     *,
-    revision: int = 1,
-    alarm_id: int | None = None,
+    revision: int = 4,
+    alarm_id: int | None = 1,
     tz=None,
 ) -> dict:
     args = build_get_alarm_args(revision=revision, alarm_id=alarm_id)
@@ -243,8 +243,8 @@ async def get_alarm_on_link(
 async def disable_alarm_on_link(
     link,
     *,
-    revision: int = 1,
-    alarm_id: int | None = ALARM_ID_ALL,
+    revision: int = 2,
+    alarm_id: int | None = 1,
 ) -> dict:
     args = build_disable_alarm_args(revision=revision, alarm_id=alarm_id)
     resp = await link.request(DISABLE_ALARM, args)
@@ -264,8 +264,8 @@ async def set_alarm(
     *,
     scan_timeout: float = strap.SCAN_TIMEOUT,
     pairing_timeout: float = strap.PAIRING_TIMEOUT,
-    revision: int = 1,
-    alarm_id: int = 0,
+    revision: int = 4,
+    alarm_id: int = 1,
 ) -> dict:
     async with strap.connect(scan_timeout, pairing_timeout) as link:
         return await set_alarm_on_link(link, alarm_unix_s, revision=revision, alarm_id=alarm_id)
@@ -275,8 +275,8 @@ async def get_alarm(
     *,
     scan_timeout: float = strap.SCAN_TIMEOUT,
     pairing_timeout: float = strap.PAIRING_TIMEOUT,
-    revision: int = 1,
-    alarm_id: int | None = None,
+    revision: int = 4,
+    alarm_id: int | None = 1,
 ) -> dict:
     async with strap.connect(scan_timeout, pairing_timeout) as link:
         return await get_alarm_on_link(link, revision=revision, alarm_id=alarm_id)
@@ -286,8 +286,8 @@ async def disable_alarm(
     *,
     scan_timeout: float = strap.SCAN_TIMEOUT,
     pairing_timeout: float = strap.PAIRING_TIMEOUT,
-    revision: int = 1,
-    alarm_id: int | None = ALARM_ID_ALL,
+    revision: int = 2,
+    alarm_id: int | None = 1,
 ) -> dict:
     async with strap.connect(scan_timeout, pairing_timeout) as link:
         return await disable_alarm_on_link(link, revision=revision, alarm_id=alarm_id)

@@ -170,6 +170,32 @@ def test_alarm_roundtrip_over_mocked_ble_link():
     assert r_off["ok"] is True and r_off["enabled"] is False
 
 
+def test_alarm_defaults_use_whoop5_mg_revisions():
+    ts = 1_765_700_000
+
+    async def run():
+        link = ble.StrapLink()
+        link.name = "WHOOP 5.0 (mock)"
+        link.client = _FakeGattClient(
+            link,
+            [
+                _cmd_response(66, 1, b"\x04\x01"),
+                _cmd_response(67, 1, struct.pack("<BBI", 4, 1, ts)),
+                _cmd_response(69, 1, b"\x02\x01"),
+            ],
+        )
+        await alarm.set_alarm_on_link(link, ts, tz=dt.timezone.utc)
+        await alarm.get_alarm_on_link(link, tz=dt.timezone.utc)
+        await alarm.disable_alarm_on_link(link)
+        return link.client.sent
+
+    sent = asyncio.run(run())
+    # args start at offset 11: COMMAND body is [type=35, seq, command, args...]
+    assert sent[0][10] == 66 and sent[0][11] == 4 and sent[0][12] == 1
+    assert sent[1][10] == 67 and sent[1][11:13] == b"\x04\x01"
+    assert sent[2][10] == 69 and sent[2][11:13] == b"\x02\x01"
+
+
 def test_cli_alarm_commands_json(monkeypatch, capsys):
     ts = 1_765_700_000
 
