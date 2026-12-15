@@ -732,6 +732,7 @@ public final class AppStore {
             lastError = nil
             lastErrorCode = nil
         } catch {
+            alarmStatus = nil
             recordError(error)
         }
     }
@@ -746,6 +747,7 @@ public final class AppStore {
             lastError = nil
             lastErrorCode = nil
         } catch {
+            alarmStatus = nil
             recordError(error)
         }
     }
@@ -760,6 +762,7 @@ public final class AppStore {
             lastError = nil
             lastErrorCode = nil
         } catch {
+            alarmStatus = nil
             recordError(error)
         }
     }
