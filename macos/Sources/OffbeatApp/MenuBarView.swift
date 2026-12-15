@@ -452,6 +452,7 @@ private struct RingDial: View {
     var headroomFrom: Double? = nil
 
     private let size: CGFloat = 82
+    private let ringSize: CGFloat = 64
     private let lineWidth: CGFloat = 6.2
 
     private func clamped(_ value: Double) -> Double {
@@ -459,46 +460,49 @@ private struct RingDial: View {
     }
 
     var body: some View {
-        VStack(spacing: 1) {
+        VStack(spacing: 3) {
             ZStack {
-                Circle()
-                    .stroke(Color.primary.opacity(0.08), lineWidth: lineWidth)
+                ZStack {
+                    Circle()
+                        .stroke(Color.primary.opacity(0.08), lineWidth: lineWidth)
 
-                if let target = targetFraction, let from = headroomFrom {
-                    let lo = min(clamped(from), clamped(target))
-                    let hi = max(clamped(from), clamped(target))
-                    if hi > lo {
+                    if let target = targetFraction, let from = headroomFrom {
+                        let lo = min(clamped(from), clamped(target))
+                        let hi = max(clamped(from), clamped(target))
+                        if hi > lo {
+                            Circle()
+                                .trim(from: lo, to: hi)
+                                .stroke(OffbeatTheme.strainHeadroom, style: StrokeStyle(lineWidth: lineWidth))
+                                .rotationEffect(.degrees(-90))
+                        }
+                    }
+
+                    if let fraction {
                         Circle()
-                            .trim(from: lo, to: hi)
-                            .stroke(OffbeatTheme.strainHeadroom, style: StrokeStyle(lineWidth: lineWidth))
+                            .trim(from: 0, to: clamped(fraction))
+                            .stroke(
+                                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                            )
                             .rotationEffect(.degrees(-90))
                     }
-                }
 
-                if let fraction {
-                    Circle()
-                        .trim(from: 0, to: clamped(fraction))
-                        .stroke(
-                            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(-90))
-                }
-
-                if let target = targetFraction {
-                    let theta = clamped(target) * 2 * .pi
-                    let dx = sin(theta)
-                    let dy = -cos(theta)
-                    let center = size / 2
-                    let radius = size / 2
-                    let half = lineWidth / 2 + 2.7
-                    Path { path in
-                        path.move(to: CGPoint(x: center + (radius - half) * dx, y: center + (radius - half) * dy))
-                        path.addLine(to: CGPoint(x: center + (radius + half) * dx, y: center + (radius + half) * dy))
+                    if let target = targetFraction {
+                        let theta = clamped(target) * 2 * .pi
+                        let dx = sin(theta)
+                        let dy = -cos(theta)
+                        let center = ringSize / 2
+                        let radius = ringSize / 2
+                        let half = lineWidth / 2 + 2.7
+                        Path { path in
+                            path.move(to: CGPoint(x: center + (radius - half) * dx, y: center + (radius - half) * dy))
+                            path.addLine(to: CGPoint(x: center + (radius + half) * dx, y: center + (radius + half) * dy))
+                        }
+                        .stroke(OffbeatTheme.fg, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                     }
-                    .stroke(OffbeatTheme.fg, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                    .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                 }
+                .frame(width: ringSize, height: ringSize)
 
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text(value)
@@ -513,15 +517,17 @@ private struct RingDial: View {
             }
             .frame(width: size, height: size)
 
-            Text(label)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
+            VStack(spacing: 1) {
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
 
-            Text(caption)
-                .font(.system(size: 9))
-                .foregroundStyle(captionColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                Text(caption)
+                    .font(.system(size: 9))
+                    .foregroundStyle(captionColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
