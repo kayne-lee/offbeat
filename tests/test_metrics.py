@@ -86,6 +86,26 @@ def test_daily_rollup_merges_mid_night_up_gap_but_not_nap(tmp_path):
     assert d.resting_hr == 51
 
 
+def test_daily_rollup_includes_sleep_after_waking_and_falling_back_asleep(tmp_path):
+    """A split night with a <2h wake gap keeps both sleep periods and their stages; a later nap stays separate."""
+    store = Store(tmp_path / "t.db")
+    night = dt.datetime(2026, 12, 1, 23, 0, tzinfo=UTC)
+    fill(store, night, 4 * 3600, "SLEEP", 52)
+    fill(store, night + dt.timedelta(hours=4), 90 * 60, "WAKE", 140, steps=100)
+    second = night + dt.timedelta(hours=4, minutes=90)
+    fill(store, second, 3 * 3600, "SLEEP", 51)
+    fill(store, second + dt.timedelta(hours=3), 3 * 3600, "WAKE", 140, steps=100)
+
+    d = metrics.compute_days(store, days=1, tz=UTC, today=dt.date(2026, 12, 2))[0]
+    assert (d.sleep_start, d.sleep_end) == ("23:00", "07:29")
+    assert d.asleep_h == 7.0
+
+    from offbeat.data import build_day_stages
+    stages = build_day_stages(store, "2026-12-02", tz=UTC)
+    assert stages["available"] is True
+    assert stages["epochs"][-1]["t"] >= int(second.timestamp())
+
+
 def test_rr_beats_inserts_break_across_empty_rr_dropouts():
     S = metrics.Sample
     samples = [
