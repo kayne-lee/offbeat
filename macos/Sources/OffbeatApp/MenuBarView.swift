@@ -35,6 +35,9 @@ struct MenuBarView: View {
         }
         .padding(12)
         .frame(width: 340)
+        .onAppear {
+            seedAlarmTime()
+        }
         .onChange(of: store.alarmStatus) { _, alarm in
             if let time = alarm?.alarmTime {
                 alarmTime = LifeFormat.parseHHMM(time)
@@ -102,7 +105,7 @@ struct MenuBarView: View {
                         suffix: sleepPerf == nil ? "" : "%",
                         valueText: sleepPerf.map { "\(Int($0.rounded())) percent" } ?? "No data",
                         fraction: sleepPerf.map { $0 / 100 },
-                        colors: [Color(red: 0.48, green: 0.84, blue: 1.0), OffbeatTheme.stageLight],
+                        colors: [OffbeatTheme.ringSleepLight, OffbeatTheme.stageLight],
                         caption: day?.asleepH.map { "\(Formatters.hoursMinutes($0)) asleep" } ?? " ",
                         captionColor: .secondary
                     )
@@ -113,7 +116,7 @@ struct MenuBarView: View {
                         suffix: day?.recovery == nil ? "" : "%",
                         valueText: day?.recovery.map { "\(Int($0.rounded())) percent, \(day?.recoveryBand?.rawValue ?? "")" } ?? "No data",
                         fraction: day?.recovery.map { $0 / 100 },
-                        colors: [Color(red: 0.49, green: 0.96, blue: 0.60), OffbeatTheme.green],
+                        colors: [OffbeatTheme.ringRecoveryLight, OffbeatTheme.green],
                         caption: recoveryCaption,
                         captionColor: day?.recoveryBand == nil ? .secondary : OffbeatTheme.recoveryColor(day?.recoveryBand)
                     )
@@ -123,7 +126,7 @@ struct MenuBarView: View {
                         suffix: "",
                         valueText: strainValueText(day, target: strainTarget),
                         fraction: day?.strain.map { $0 / 21 },
-                        colors: [OffbeatTheme.stageLight, Color(red: 0.55, green: 0.48, blue: 1.0)],
+                        colors: [OffbeatTheme.stageLight, OffbeatTheme.ringStrainEnd],
                         caption: strainTarget.map { "target \(Formatters.number($0.lowerBound, decimals: 1))–\(Formatters.number($0.upperBound, decimals: 1))" } ?? "of 21",
                         captionColor: .secondary,
                         targetFraction: strainTarget.map { (($0.lowerBound + $0.upperBound) / 2) / 21 },
@@ -171,6 +174,7 @@ struct MenuBarView: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 8.5))
+                        .accessibilityHidden(true)
                 }
                 Text(label)
                     .font(.system(size: 10))
@@ -196,6 +200,16 @@ struct MenuBarView: View {
 
     // MARK: - Strap haptic alarm
 
+    private func seedAlarmTime() {
+        if let time = store.alarmStatus?.alarmTime {
+            alarmTime = LifeFormat.parseHHMM(time)
+        } else if let wake = store.life?.sleepCoach?.wakeTime {
+            alarmTime = LifeFormat.parseHHMM(wake)
+        } else {
+            alarmTime = LifeFormat.parseHHMM(nil)
+        }
+    }
+
     private var alarmRow: some View {
         let alarm = store.alarmStatus
         let alarmBusy = store.activeStrapOp == .alarm
@@ -211,7 +225,7 @@ struct MenuBarView: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text("Talking to strap…")
-                } else if store.demoMode && alarm == nil {
+                } else if store.demoMode {
                     Text("Alarm · Demo")
                 } else {
                     Text(alarmStatusLabel(alarm))
@@ -456,7 +470,7 @@ private struct RingDial: View {
                     if hi > lo {
                         Circle()
                             .trim(from: lo, to: hi)
-                            .stroke(Color(red: 0.55, green: 0.48, blue: 1.0).opacity(0.35), style: StrokeStyle(lineWidth: lineWidth))
+                            .stroke(OffbeatTheme.strainHeadroom, style: StrokeStyle(lineWidth: lineWidth))
                             .rotationEffect(.degrees(-90))
                     }
                 }
@@ -476,14 +490,14 @@ private struct RingDial: View {
                     let dx = sin(theta)
                     let dy = -cos(theta)
                     let center = size / 2
-                    let radius = (size - lineWidth) / 2
+                    let radius = size / 2
                     let half = lineWidth / 2 + 2.7
                     Path { path in
                         path.move(to: CGPoint(x: center + (radius - half) * dx, y: center + (radius - half) * dy))
                         path.addLine(to: CGPoint(x: center + (radius + half) * dx, y: center + (radius + half) * dy))
                     }
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-                    .shadow(color: .black.opacity(0.35), radius: 1, y: 0.5)
+                    .stroke(OffbeatTheme.fg, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
                 }
 
                 HStack(alignment: .firstTextBaseline, spacing: 1) {

@@ -51,6 +51,12 @@ enum OffbeatTheme {
     static let stageLight = Color(nsColor: hex(0x3478F6))
     static let stageDeep = Color(nsColor: hex(0x5856D6))
 
+    // Popover ring accents
+    static let ringSleepLight = adaptive(light: hex(0x2E9BE6), dark: hex(0x7AD6FF))
+    static let ringRecoveryLight = adaptive(light: hex(0x1FA34A), dark: hex(0x7DF59A))
+    static let ringStrainEnd = adaptive(light: hex(0x5B4BE0), dark: hex(0x8B7BFF))
+    static let strainHeadroom = adaptive(light: hex(0x5B4BE0, alpha: 0.28), dark: hex(0x9D9BFF, alpha: 0.35))
+
     // Layout constants
     static let maxContentWidth: CGFloat = 1120
     static let panelRadius: CGFloat = 14
