@@ -16,6 +16,7 @@ from .store import Sample, Store
 
 BASE_SLEEP_NEED_MS = 8 * 3600 * 1000
 STRAP_RHR_OFFSET = 4.6  # the strap's resting HR reads ~4.6 bpm below WHOOP's (wearable5.0 FINDINGS)
+MAIN_SLEEP_MERGE_GAP_S = 2 * 3600  # shorter wake gaps stay part of the same night's sleep
 
 
 # --- formulas from wearable5.0 re/score_formulas.py (MIT) -------------------------------------------------------
@@ -262,11 +263,24 @@ def _ts(day: dt.date, hour: int, tz) -> int:
 
 
 def main_sleep_samples(window: list[Sample], d: dt.date, tz) -> tuple[int, int, list[Sample]] | None:
-    """Return (start_ts, end_ts, samples) for the longest sleep period ending on date `d` before 18:00."""
+    """Return (start_ts, end_ts, samples) for the main sleep ending on date `d` before 18:00.
+
+    Starts with the longest sleep period, then includes adjacent periods separated by less than
+    MAIN_SLEEP_MERGE_GAP_S of wake time so a split night keeps its later stages and sleep timing.
+    """
     periods = [p for p in sleep_periods(window) if p[1] >= _ts(d, 0, tz)]
     if not periods:
         return None
-    a, b = max(periods, key=lambda p: p[1] - p[0])
+    main_idx = max(range(len(periods)), key=lambda i: periods[i][1] - periods[i][0])
+    a, b = periods[main_idx]
+    for start, end in reversed(periods[:main_idx]):
+        if a - end - 1 >= MAIN_SLEEP_MERGE_GAP_S:
+            break
+        a = start
+    for start, end in periods[main_idx + 1:]:
+        if start - b - 1 >= MAIN_SLEEP_MERGE_GAP_S:
+            break
+        b = end
     return a, b, [s for s in window if a <= s.t <= b]
 
 
@@ -322,7 +336,7 @@ def compute_days(store: Store, days: int, tz=None, today: dt.date | None = None,
             day.strain = round(day_strain(minute_hr(awake)), 1)
             day.steps = step_count(awake)
             day.max_hr = max((s.hr for s in awake if s.hr), default=None)
-        # main sleep: the longest sleep period that ends on this day before 18:00
+        # main sleep: the longest period ending on this day before 18:00, plus nearby split periods
         window = between(_ts(d - dt.timedelta(days=1), 12, tz), _ts(d, 18, tz))
         found = main_sleep_samples(window, d, tz)
         if found is not None:
