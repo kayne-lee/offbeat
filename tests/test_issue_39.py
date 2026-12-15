@@ -192,6 +192,8 @@ def test_alarm_defaults_use_whoop5_mg_revisions():
     sent = asyncio.run(run())
     # args start at offset 11: COMMAND body is [type=35, seq, command, args...]
     assert sent[0][10] == 66 and sent[0][11] == 4 and sent[0][12] == 1
+    # Default haptics tail must match the canonical WHOOP 5/MG wake pattern (not a silent pattern).
+    assert sent[0][19:31] == bytes([47, 152, 0, 0, 0, 0, 0, 0, 0, 0, 7, 30])
     assert sent[1][10] == 67 and sent[1][11:13] == b"\x04\x01"
     assert sent[2][10] == 69 and sent[2][11:13] == b"\x02\x01"
 

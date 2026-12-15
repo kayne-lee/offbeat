@@ -22,9 +22,11 @@ MIN_PLAUSIBLE_UNIX_S = 1_577_836_800  # 2020-01-01T00:00:00Z
 @dataclass(frozen=True)
 class AlarmHapticsPattern:
     """12-byte AlarmHapticsPattern for SET_ALARM_TIME rev 4."""
-    effects: tuple[int, int, int, int, int, int, int, int] = (1, 0, 0, 0, 0, 0, 0, 0)
+    # Canonical WHOOP 5/MG wake pattern captured from the official app (47/152 notification pulse,
+    # overall loop 7 counts repeats after the first pulse -> 8 pulses, 30 s total).
+    effects: tuple[int, int, int, int, int, int, int, int] = (47, 152, 0, 0, 0, 0, 0, 0)
     loop_control_for_effects: int = 0
-    overall_loop_control: int = 1
+    overall_loop_control: int = 7
     duration_seconds: int = 30
 
     def to_bytes(self) -> bytes:
