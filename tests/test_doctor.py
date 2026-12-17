@@ -158,6 +158,16 @@ def test_probe_checks_pairing(monkeypatch, notify_error, paired):
     assert result["visible"] and result["paired"] is paired and result["error"] is None
 
 
+def test_is_strap_requires_whoop5_service():
+    """A WHOOP 4.0 advertising only its name must not be mistaken for a WHOOP 5/MG strap."""
+    from types import SimpleNamespace
+
+    assert ble.is_strap(SimpleNamespace(name="WHOOP 5B00418585"), SimpleNamespace(service_uuids=[ble.SERVICE]))
+    assert not ble.is_strap(SimpleNamespace(name="WHOOP 4A0607310"),
+                            SimpleNamespace(service_uuids=["0000180d-0000-1000-8000-00805f9b34fb"]))
+    assert not ble.is_strap(SimpleNamespace(name="WHOOP 4A0607310"), SimpleNamespace(service_uuids=[]))
+
+
 def test_probe_reports_bluetooth_off(monkeypatch):
     from bleak import exc
 

@@ -58,7 +58,8 @@ class CommandNotAllowed(ValueError):
 
 
 def is_strap(device, advertisement) -> bool:
-    return SERVICE in (advertisement.service_uuids or []) or "whoop" in (device.name or "").lower()
+    # Match the 5/MG service only: WHOOP 4.0 straps advertise the same "WHOOP" name.
+    return SERVICE in (advertisement.service_uuids or [])
 
 
 class StrapLink:
