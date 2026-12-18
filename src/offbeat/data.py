@@ -57,7 +57,9 @@ def database_info(path: str | Path) -> dict:
             lo, hi = con.execute("SELECT MIN(unix_s), MAX(unix_s) FROM biometrics").fetchone()
             info["data_start"], info["data_end"] = timestamp(lo), timestamp(hi)
         if "syncs" in tables:
-            info["last_sync"] = timestamp(con.execute("SELECT MAX(ended_at) FROM syncs").fetchone()[0])
+            info["last_sync"] = timestamp(
+                con.execute("SELECT MAX(ended_at) FROM syncs WHERE complete = 1").fetchone()[0]
+            )
     finally:
         con.close()
     return info

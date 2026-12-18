@@ -390,10 +390,11 @@ struct MenuBarView: View {
     // MARK: - Labels
 
     private func lastSyncLabel(now: Date) -> String {
-        guard let lastSync = store.status?.database?.lastSync, !lastSync.isEmpty else {
-            return "Never synced"
-        }
-        return "Synced \(Formatters.relativeISO(lastSync, now: now))"
+        Formatters.lastSyncStatusLabel(
+            isSyncing: store.isSyncing,
+            lastSync: store.status?.database?.lastSync,
+            now: now
+        )
     }
 
     private func nextSyncLabel(now: Date) -> String? {

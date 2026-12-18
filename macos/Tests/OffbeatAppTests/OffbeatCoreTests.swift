@@ -564,6 +564,27 @@ final class OffbeatCoreTests: XCTestCase {
         XCTAssertEqual(Formatters.relativeISO(iso.string(from: now.addingTimeInterval(-90_000)), now: now), "Yesterday")
     }
 
+    func testLastSyncStatusLabelShowsSyncingWhileSyncing() {
+        let now = Date(timeIntervalSince1970: 1_775_000_000)
+        let old = ISO8601DateFormatter().string(from: now.addingTimeInterval(-3600))
+        XCTAssertEqual(
+            Formatters.lastSyncStatusLabel(isSyncing: false, lastSync: old, now: now),
+            "Synced 1h ago"
+        )
+        XCTAssertEqual(
+            Formatters.lastSyncStatusLabel(isSyncing: true, lastSync: old, now: now),
+            "Syncing…"
+        )
+        XCTAssertEqual(
+            Formatters.lastSyncStatusLabel(isSyncing: true, lastSync: nil, now: now),
+            "Syncing…"
+        )
+        XCTAssertEqual(
+            Formatters.lastSyncStatusLabel(isSyncing: false, lastSync: nil, now: now),
+            "Never synced"
+        )
+    }
+
     func testDemoDataIntegrity() {
         let bundle = DemoData.generate(daysCount: 90)
         XCTAssertEqual(bundle.days.count, 90)

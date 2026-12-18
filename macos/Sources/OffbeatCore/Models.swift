@@ -117,6 +117,12 @@ public enum Formatters {
         return plain.date(from: iso)
     }
 
+    public static func lastSyncStatusLabel(isSyncing: Bool, lastSync: String?, now: Date = Date()) -> String {
+        if isSyncing { return "Syncing…" }
+        guard let lastSync, !lastSync.isEmpty else { return "Never synced" }
+        return "Synced \(relativeISO(lastSync, now: now))"
+    }
+
     /// Formats an ISO-8601 timestamp relative to `now` (e.g., "Just now", "12 min ago", "2h ago", "Yesterday").
     public static func relativeISO(_ iso: String?, now: Date = Date()) -> String {
         guard let iso, !iso.isEmpty else { return "Never" }

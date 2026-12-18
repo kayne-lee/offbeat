@@ -341,4 +341,6 @@ class Store:
         return self.db.execute("SELECT COUNT(*), MAX(imported_at) FROM whoop_export").fetchone()
 
     def last_sync(self) -> tuple[float, int, int] | None:
-        return self.db.execute("SELECT ended_at, chunks, records FROM syncs ORDER BY ended_at DESC LIMIT 1").fetchone()
+        return self.db.execute(
+            "SELECT ended_at, chunks, records FROM syncs WHERE complete = 1 ORDER BY ended_at DESC LIMIT 1"
+        ).fetchone()
