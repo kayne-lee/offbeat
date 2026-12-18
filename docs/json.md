@@ -68,6 +68,11 @@ Messages are for reading, not parsing. They contain counts, never health values.
 | `skipped` | string (optional) | `"already_running"` when `--skip-if-locked` skips an overlapping sync |
 | `backup` | object (optional) | present when `--backup-dir` is passed (backup result, `{"skipped": "no_new_records"}`, or `{"error": ...}`) |
 
+While `sync --json` runs, progress is written to stderr as NDJSON lines (flushed per line); stdout still holds the single
+document above:
+- `{"type": "sync_progress", "phase": "connected", "strap_name": string|null}`
+- `{"type": "sync_progress", "phase": "downloading", "chunks": int, "records": int, "newest": unix_seconds|null}` (`newest` is the newest record timestamp in Unix seconds)
+
 ## `report`
 
 `days_requested`: int. `days`: list, oldest first, ending today, one entry per date whether or not there is data.

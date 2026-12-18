@@ -807,4 +807,114 @@ final class OffbeatCoreTests: XCTestCase {
         XCTAssertFalse(doc.ok)
         XCTAssertEqual(doc.checks.first?.id, "bluetooth")
     }
+
+    // MARK: - Sync Progress
+
+    func testSyncProgressEventParsingAndMessage() throws {
+        let connected = try XCTUnwrap(SyncProgressEvent.parse(
+            line: #"{"type":"sync_progress","phase":"connected","strap_name":"WHOOP 5.0"}"#
+        ))
+        XCTAssertEqual(connected.phase, "connected")
+        XCTAssertEqual(connected.strapName, "WHOOP 5.0")
+        XCTAssertEqual(connected.statusMessage, "Connected to WHOOP 5.0. Syncing…")
+
+        let downloading = try XCTUnwrap(SyncProgressEvent.parse(
+            line: #"{"type":"sync_progress","phase":"downloading","chunks":3,"records":1234,"newest":1775000000}"#
+        ))
+        XCTAssertEqual(downloading.chunks, 3)
+        XCTAssertEqual(downloading.records, 1234)
+        XCTAssertEqual(downloading.newest, 1_775_000_000)
+        XCTAssertTrue(downloading.statusMessage?.contains("new records") == true)
+        XCTAssertTrue(downloading.statusMessage?.contains("up to ") == true)
+
+        XCTAssertNil(SyncProgressEvent.parse(line: "Pairing with the strap. Accept the request."))
+        XCTAssertNil(SyncProgressEvent.parse(line: #"{"type":"hr","bpm":70}"#))
+    }
+
+    func testSyncStrapDeliversStderrProgressAndIgnoresOtherLines() async throws {
+        let mock = try makeMockCLI(script: """
+        echo '{"type":"sync_progress","phase":"connected","strap_name":"WHOOP 5.0"}' >&2
+        echo 'Pairing with the strap. Accept the macOS pairing request if one appears...' >&2
+        echo '{"type":"sync_progress","phase":"downloading","chunks":2,"records":14,"newest":1775000000}' >&2
+        echo '{"schema_version":1,"command":"sync","ok":true,"error":null,"strap_name":"WHOOP 5.0","complete":true,"chunks":2,"new_records":14,"seconds":1.2,"newest_record":"2026-04-01T01:33:20-04:00"}'
+        """)
+        let cli = OffbeatCLI(executableOverride: mock.path)
+        let recorder = SyncProgressRecorder()
+        let doc = try await cli.syncStrap(maxMinutes: 5) { recorder.record($0) }
+        XCTAssertEqual(doc.newRecords, 14)
+        XCTAssertEqual(recorder.events.map(\.phase), ["connected", "downloading"])
+        XCTAssertEqual(recorder.events.last?.chunks, 2)
+        XCTAssertEqual(recorder.events.last?.records, 14)
+        XCTAssertEqual(recorder.events.last?.newest, 1_775_000_000)
+    }
+
+    @MainActor
+    func testSyncNowShowsProgressWhileSyncing() async throws {
+        let mock = try makeMockCLI(script: """
+        case "$1" in
+          sync)
+            echo '{"type":"sync_progress","phase":"connected","strap_name":"WHOOP 5.0"}' >&2
+            echo '{"type":"sync_progress","phase":"downloading","chunks":2,"records":14,"newest":1775000000}' >&2
+            sleep 0.6
+            echo '{"schema_version":1,"command":"sync","ok":true,"error":null,"strap_name":"WHOOP 5.0","complete":true,"chunks":2,"new_records":14,"seconds":1.2,"newest_record":"2026-04-01T01:33:20-04:00"}'
+            ;;
+          status)
+            for arg in "$@"; do
+              if [ "$arg" = "--offline" ]; then
+                echo '{"schema_version":1,"command":"status","ok":true,"error":null,"strap":null,"database":{"path":"/tmp/test.db","exists":true,"last_sync":"2026-12-13T21:55:00Z"}}'
+                exit 0
+              fi
+            done
+            echo '{"schema_version":1,"command":"status","ok":true,"error":null,"strap":{"name":"WHOOP 5.0","battery_pct":81,"firmware":"50.44.1.0","unsynced_hours":0.0,"memory_days":22},"database":{"path":"/tmp/test.db","exists":true,"last_sync":"2026-12-13T21:55:00Z"}}'
+            ;;
+          report)
+            echo '{"schema_version":1,"command":"report","ok":true,"error":null,"days":[]}'
+            ;;
+          life)
+            echo '{}'
+            ;;
+        esac
+        """)
+        let suiteName = "dev.getoffbeat.tests.syncprogress.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = AppStore(defaults: defaults)
+        store.cliPathOverride = mock.path
+        let syncTask = Task { await store.syncNow(maxMinutes: 5) }
+
+        var seen: String?
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if let message = store.syncProgressMessage, message.contains("new records") {
+                seen = message
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertTrue(seen?.contains("14 new records") == true)
+        XCTAssertTrue(store.isSyncing)
+
+        await syncTask.value
+        XCTAssertFalse(store.isSyncing)
+        XCTAssertNil(store.syncProgressMessage)
+        XCTAssertEqual(store.lastSyncMessage, "Sync complete: 14 new records.")
+    }
+}
+
+private final class SyncProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [SyncProgressEvent] = []
+
+    func record(_ event: SyncProgressEvent) {
+        lock.lock()
+        stored.append(event)
+        lock.unlock()
+    }
+
+    var events: [SyncProgressEvent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
 }

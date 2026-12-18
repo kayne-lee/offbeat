@@ -95,6 +95,11 @@ public enum Formatters {
         return f.string(from: date)
     }
 
+    public static func shortDateTime(_ unix: Int) -> String {
+        Date(timeIntervalSince1970: TimeInterval(unix))
+            .formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+
     public static func longDate(_ iso: String) -> String {
         guard let date = parseISODate(iso) else { return iso }
         let f = DateFormatter()
@@ -290,6 +295,42 @@ public struct SyncDocument: Codable, Equatable, Sendable {
         case strapName = "strap_name"
         case newRecords = "new_records"
         case newestRecord = "newest_record"
+    }
+}
+
+// MARK: - Sync progress (`sync --json` NDJSON on stderr)
+
+public struct SyncProgressEvent: Codable, Equatable, Sendable {
+    public let type: String
+    public let phase: String?
+    public let strapName: String?
+    public let chunks: Int?
+    public let records: Int?
+    public let newest: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case type, phase, chunks, records, newest
+        case strapName = "strap_name"
+    }
+
+    public static func parse(line: String) -> SyncProgressEvent? {
+        guard let event = try? JSONDecoder().decode(SyncProgressEvent.self, from: Data(line.utf8)),
+              event.type == "sync_progress" else { return nil }
+        return event
+    }
+
+    public var statusMessage: String? {
+        switch phase {
+        case "connected":
+            return strapName.map { "Connected to \($0). Syncing…" } ?? "Syncing…"
+        case "downloading":
+            var parts: [String] = []
+            if let records { parts.append("\(Formatters.integer(records)) new records") }
+            if let newest { parts.append("up to \(Formatters.shortDateTime(newest))") }
+            return parts.isEmpty ? "Syncing…" : "Syncing… " + parts.joined(separator: " · ")
+        default:
+            return nil
+        }
     }
 }
 

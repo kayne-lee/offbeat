@@ -124,7 +124,7 @@ struct StrapSyncView: View {
                 // Error-code-specific pairing help or sync status notice (deduplicate Live HR failures)
                 if let err = store.lastError, store.livePhase != "failed" {
                     PairingHelpView(code: store.lastErrorCode, message: err, retryLabel: "Sync now")
-                } else if let msg = store.lastSyncMessage {
+                } else if let msg = (store.isSyncing ? store.syncProgressMessage : store.lastSyncMessage) {
                     noticeBox(msg, tint: OffbeatTheme.muted)
                 }
 

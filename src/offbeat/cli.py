@@ -50,6 +50,10 @@ def _fail(args, code: str, message: str) -> int:
     return 2
 
 
+def _progress_event(**fields) -> None:
+    print(json.dumps({"type": "sync_progress", **fields}), file=sys.stderr, flush=True)
+
+
 async def _sync(args) -> int:
     from .backup import BackupError, backup_database, should_auto_backup
     from .schedule import SyncLock, SyncLockedError, rotate_log_file
@@ -58,13 +62,16 @@ async def _sync(args) -> int:
         rotate_log_file(args.rotate_log)
 
     def on_connect(name: str | None) -> None:
-        if not args.json:
+        if args.json:
+            _progress_event(phase="connected", strap_name=name)
+        else:
             print(f"connected to {name}")
 
     def progress(chunks: int, records: int, newest: int | None) -> None:
-        if not args.json:
-            if newest:
-                print(f"\r  synced up to {_fmt_time(newest)} ({records} new records)", end="", flush=True)
+        if args.json:
+            _progress_event(phase="downloading", chunks=chunks, records=records, newest=newest)
+        elif newest:
+            print(f"\r  synced up to {_fmt_time(newest)} ({records} new records)", end="", flush=True)
 
     lock = SyncLock(args.db)
     try:

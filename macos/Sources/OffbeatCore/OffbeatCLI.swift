@@ -248,11 +248,22 @@ public final class OffbeatCLI: Sendable {
         return try decode(DayDetailDocument.self, from: data)
     }
 
-    public func syncStrap(maxMinutes: Int = 15, skipIfLocked: Bool = false) async throws -> SyncDocument {
+    public func syncStrap(maxMinutes: Int = 15, skipIfLocked: Bool = false,
+                          onProgress: (@Sendable (SyncProgressEvent) -> Void)? = nil) async throws -> SyncDocument {
         var args = ["sync", "--json", "--max-minutes", String(maxMinutes)]
         if skipIfLocked { args.append("--skip-if-locked") }
         let timeout = TimeInterval(max(1, maxMinutes) * 60 + 180)
-        let data = try await run(args: args, timeout: timeout)
+        let lineHandler: (@Sendable (String) -> Void)?
+        if let onProgress {
+            lineHandler = { line in
+                if let event = SyncProgressEvent.parse(line: line) {
+                    onProgress(event)
+                }
+            }
+        } else {
+            lineHandler = nil
+        }
+        let data = try await run(args: args, timeout: timeout, onStderrLine: lineHandler)
         return try decode(SyncDocument.self, from: data)
     }
 
@@ -573,7 +584,8 @@ public final class OffbeatCLI: Sendable {
     private func run(
         args: [String],
         timeout: TimeInterval,
-        extraEnvironment: [String: String] = [:]
+        extraEnvironment: [String: String] = [:],
+        onStderrLine: (@Sendable (String) -> Void)? = nil
     ) async throws -> Data {
         try Task.checkCancellation()
         let invocation = try requireInvocation()
@@ -674,7 +686,26 @@ public final class OffbeatCLI: Sendable {
 
                 group.enter()
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let data = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    let handle = errPipe.fileHandleForReading
+                    var data = Data()
+                    var pending = Data()
+                    while true {
+                        let chunk = handle.availableData
+                        if chunk.isEmpty { break }
+                        data.append(chunk)
+                        guard let onStderrLine else { continue }
+                        pending.append(chunk)
+                        while let newline = pending.firstIndex(of: 0x0A) {
+                            let line = pending[..<newline]
+                            pending.removeSubrange(...newline)
+                            if let text = String(data: line, encoding: .utf8) {
+                                onStderrLine(text)
+                            }
+                        }
+                    }
+                    if let onStderrLine, !pending.isEmpty, let text = String(data: pending, encoding: .utf8) {
+                        onStderrLine(text)
+                    }
                     state.lock.lock()
                     state.stderr = data
                     state.lock.unlock()

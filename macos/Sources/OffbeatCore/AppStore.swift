@@ -246,6 +246,7 @@ public final class AppStore {
     public var isSyncing: Bool = false
     public private(set) var activeStrapOp: StrapOperation?
     public var lastSyncMessage: String?
+    public var syncProgressMessage: String?
     public var lastError: String?
     public var lastErrorCode: String?
     public var lifeError: String?
@@ -634,6 +635,7 @@ public final class AppStore {
         guard activeStrapOp == nil else { return }
         activeStrapOp = .sync
         isSyncing = true
+        syncProgressMessage = "Connecting to strap…"
         lastSyncAttemptAt = Date()
         if !background {
             lastError = nil
@@ -645,6 +647,7 @@ public final class AppStore {
                 activeStrapOp = nil
             }
             isSyncing = false
+            syncProgressMessage = nil
             if background {
                 updateNextSyncDate()
             } else {
@@ -662,7 +665,13 @@ public final class AppStore {
         let previousLatestNight = latestDay?.date
 
         do {
-            let result = try await cli.syncStrap(maxMinutes: maxMinutes, skipIfLocked: background)
+            let result = try await cli.syncStrap(maxMinutes: maxMinutes, skipIfLocked: background) { [weak self] event in
+                guard let message = event.statusMessage else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.isSyncing else { return }
+                    self.syncProgressMessage = message
+                }
+            }
             notifier.clearBlockerDeduplication()
 
             if result.skipped == "already_running" {

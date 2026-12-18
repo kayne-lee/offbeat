@@ -23,7 +23,7 @@ struct MenuBarView: View {
                     .foregroundStyle(.red)
                     .lineLimit(2)
                     .padding(.horizontal, 4)
-            } else if let message = store.lastSyncMessage {
+            } else if let message = (store.isSyncing ? store.syncProgressMessage : store.lastSyncMessage) {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.secondary)
