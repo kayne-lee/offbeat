@@ -117,6 +117,19 @@ def test_sync(tmp_path, capsys, monkeypatch):
     assert doc["newest_record"].startswith("2026-")
 
 
+def test_sync_json_writes_progress_to_stderr(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(ble, "StrapLink", FakeLink)
+    code = main(["--db", str(tmp_path / "t.db"), "sync", "--json"])
+    captured = capsys.readouterr()
+    assert code == 0 and captured.out.count("\n") == 1
+    assert json.loads(captured.out)["complete"] is True
+    events = [json.loads(line) for line in captured.err.splitlines() if line.startswith("{")]
+    assert events == [
+        {"type": "sync_progress", "phase": "connected", "strap_name": "SYNTHETIC STRAP"},
+        {"type": "sync_progress", "phase": "downloading", "chunks": 1, "records": 2, "newest": 1_790_000_001},
+    ]
+
+
 @pytest.mark.parametrize("error,code", [
     (ble.StrapNotFound("x"), "strap_not_found"),
     (ble.StrapNotPaired("two\nlines"), "strap_not_paired"),

@@ -211,7 +211,7 @@ struct SetupGuideView: View {
                                     Text("Turn off Demo Mode above to run your first real sync.")
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(OffbeatTheme.muted)
-                                } else if let msg = store.lastSyncMessage, store.lastError == nil {
+                                } else if let msg = (store.isSyncing ? store.syncProgressMessage : store.lastSyncMessage), store.lastError == nil {
                                     Text(msg)
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(OffbeatTheme.muted)
