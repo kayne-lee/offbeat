@@ -52,7 +52,7 @@ Messages are for reading, not parsing. They contain counts, never health values.
 |---|---|
 | `path` | string |
 | `exists` | bool |
-| `last_sync`, `data_start`, `data_end` | timestamp or null (`data_*` cover strap records, not imports) |
+| `last_sync`, `data_start`, `data_end` | timestamp or null (`last_sync` is the last completed sync; `data_*` cover strap records, not imports) |
 | `counts` | `{biometric_records, raw_frames, syncs, whoop_cycles, whoop_sleeps, whoop_workouts, whoop_journal}` |
 
 ## `sync`

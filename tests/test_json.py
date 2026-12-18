@@ -8,6 +8,7 @@ from bleak.exc import BleakError
 from agent_data import export_zip, synced_db
 from offbeat import ble, strap
 from offbeat.cli import main
+from offbeat.jsonout import timestamp
 from offbeat.metrics import Day
 from offbeat.store import Store
 
@@ -93,6 +94,19 @@ def test_status_offline_does_not_touch_bluetooth(tmp_path, capsys, monkeypatch):
     assert code == 0 and set(doc) == ENVELOPE | {"strap", "database"}
     assert doc["strap"] is None and set(doc["database"]) == DATABASE and set(doc["database"]["counts"]) == COUNTS
     assert doc["database"]["counts"]["biometric_records"] == 7800 and doc["database"]["last_sync"]
+
+
+def test_last_sync_ignores_incomplete_syncs(tmp_path, capsys):
+    db = tmp_path / "t.db"
+    store = Store(db)
+    with store.db:
+        store.db.execute("INSERT INTO syncs VALUES (100, 200, 1, 1, 1)")
+        store.db.execute("INSERT INTO syncs VALUES (300, 400, 1, 1, 0)")
+    assert store.last_sync() == (200, 1, 1)
+    store.close()
+
+    code, doc = run(capsys, "--db", db, "status", "--offline", "--json")
+    assert code == 0 and doc["database"]["last_sync"] == timestamp(200)
 
 
 def test_status_with_a_strap(tmp_path, capsys, monkeypatch):
